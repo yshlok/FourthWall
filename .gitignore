@@ -1,0 +1,17 @@
+# Keep large binaries and OS/temp artifacts out of Git
+bin/
+*.exe
+*.dll
+*.bin
+*.param
+*.mp4
+*.mov
+*.avi
+*.png
+*.jpg
+*.tif
+*.tiff
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
