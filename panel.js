@@ -124,6 +124,7 @@ document.querySelectorAll("[data-align]").forEach(button => {
 });
 
 bind("clear-disk-cache", () => host("clearDiskCache"));
+bind("export-layers", () => host("exportSelectedLayers"));
 bind("new-comp", () => host("newComp"));
 bind("comp-settings", () => host("compSettings"));
 bind("precomp-together", () => host("precomposeLayers", [false]));
@@ -614,4 +615,4 @@ selectedCurve = curveIndex(points);
 renderLibrary();
 syncCurve();
 renderPresets();
-report(cepBridge ? "FourthWall 0.16.1 · Panel loaded" : "Panel preview. Timeline actions require After Effects.", "idle");
+report(cepBridge ? "FourthWall 0.16.2 · Panel loaded" : "Panel preview. Timeline actions require After Effects.", "idle");

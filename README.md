@@ -1,6 +1,6 @@
 # FourthWall
 
-**FourthWall** is an Adobe After Effects CEP extension (`v0.16.1`) built for fast timeline editing, keyframe graph shaping, preset shortcuts, and FFmpeg-powered dead-frame / scene-cut analysis.
+**FourthWall** is an Adobe After Effects CEP extension (`v0.16.2`) built for fast timeline editing, keyframe graph shaping, preset shortcuts, and FFmpeg-powered dead-frame / scene-cut analysis.
 
 > **Compatibility:** Adobe After Effects `17.0` (`2020`) and newer (`AEFT [17.0,99.9]`, CSXS 9+).
 
@@ -9,7 +9,7 @@
 ## Features
 
 ### 1. Layers
-- **Create Layer:** One-click creation for **Null**, **Adjustment**, **Solid**, **Camera**, and **Text** layers, with optional automatic parenting of currently selected layers.
+- **Create Layer & Export:** One-click creation for **Null**, **Adjustment**, **Solid**, **Camera**, and **Text** layers (with optional parenting of selected layers), plus **Export** to queue one or more selected layers in the Render Queue trimmed strictly to each layer's timeline length at the active comp's dimensions.
 - **Layer Shortcuts:**
   - **New Comp** & **Comp Settings** dialogs
   - **Precomp Tog** (precompose selected layers together) & **Precomp Sep** (precompose each selected layer separately)

@@ -655,6 +655,63 @@ var FourthWall = (function () {
         return "Opened After Effects' Clear Disk Cache command.";
     }
 
+    function exportSelectedLayers() {
+        var comp = activeComp();
+        var selected = comp.selectedLayers;
+        if (!selected.length) throw new Error("Select at least one layer to export.");
+        var entries = [];
+        var skipped = 0;
+        var minSpan = comp.frameDuration * 0.5;
+        for (var i = 0; i < selected.length; i++) {
+            var layer = selected[i];
+            var start = Math.max(0, Math.min(layer.inPoint, layer.outPoint));
+            var end = Math.min(comp.duration, Math.max(layer.inPoint, layer.outPoint));
+            var duration = end - start;
+            if (duration < minSpan) {
+                skipped++;
+                continue;
+            }
+            entries.push({ layer: layer, start: start, duration: duration });
+        }
+        if (!entries.length) throw new Error("Selected layers have no visible range inside the composition.");
+        entries.sort(function (a, b) {
+            return Math.abs(a.start - b.start) > 0.00001 ? a.start - b.start : a.layer.index - b.layer.index;
+        });
+        var queue = app.project.renderQueue;
+        var usedNames = {};
+        var added = 0;
+        for (var j = 0; j < entries.length; j++) {
+            var entry = entries[j];
+            var item = queue.items.add(comp);
+            item.timeSpanStart = entry.start;
+            item.timeSpanDuration = entry.duration;
+            try {
+                var output = item.outputModule(1);
+                if (output && output.file) {
+                    var orig = output.file;
+                    var extMatch = /\.[^.\\/]+$/.exec(orig.name);
+                    var ext = extMatch ? extMatch[0] : "";
+                    var safe = entry.layer.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "") || ("Layer_" + entry.layer.index);
+                    var folder = orig.parent ? orig.parent.fsName : "";
+                    if (folder) {
+                        var candidate = new File(folder + "/" + safe + ext);
+                        var suffix = 2;
+                        while (usedNames[candidate.fsName.toLowerCase()] || candidate.exists) {
+                            candidate = new File(folder + "/" + safe + " (" + suffix + ")" + ext);
+                            suffix++;
+                        }
+                        usedNames[candidate.fsName.toLowerCase()] = true;
+                        output.file = candidate;
+                    }
+                }
+            } catch (_) {}
+            added++;
+        }
+        try { if (typeof queue.showWindow === "function") queue.showWindow(true); } catch (_) {}
+        return "Queued " + added + (added === 1 ? " clip" : " clips") + " at " + comp.width + "x" + comp.height +
+            (skipped ? " (skipped " + skipped + " outside comp)." : " in the Render Queue.");
+    }
+
     function sequenceLayers() {
         var comp = activeComp();
         var layers = comp.selectedLayers;
@@ -1079,6 +1136,7 @@ var FourthWall = (function () {
             case "markDetectedFrames": result = markDetectedFrames(args[0], args[1]); break;
             case "regroupFrames": result = regroupFrames(); break;
             case "clearDiskCache": result = clearDiskCache(); break;
+            case "exportSelectedLayers": result = exportSelectedLayers(); break;
             case "newComp": result = openCompDialog(false); break;
             case "compSettings": result = openCompDialog(true); break;
             case "sequenceLayers": result = sequenceLayers(); break;
