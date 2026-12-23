@@ -321,7 +321,7 @@ const library = byId("curve-library");
 const deleteCurve = byId("delete-curve");
 const graph = byId("graph");
 const pen = graph.getContext("2d");
-const inset = 14;
+const inset = 13;
 let drag = null;
 
 function removeSelectedCurve() {
@@ -382,7 +382,7 @@ function renderLibrary() {
       preview.beginPath();
       preview.moveTo(5, y(0));
       preview.bezierCurveTo(5 + a * 46, y(b), 5 + c * 46, y(d), 51, y(1));
-      preview.strokeStyle = "#7fd4e2";
+      preview.strokeStyle = "#86d5e1";
       preview.lineWidth = 2.5;
       preview.stroke();
     }
@@ -451,7 +451,7 @@ function drawGraph() {
     pen.lineTo(...at(1, row));
   }
   pen.lineWidth = 1;
-  pen.strokeStyle = "rgba(232, 236, 240, 0.08)";
+  pen.strokeStyle = "#363636";
   pen.stroke();
   if (range[0] < 0 || range[1] > 1) {
     pen.beginPath();
@@ -459,7 +459,7 @@ function drawGraph() {
     pen.lineTo(...at(1, 0));
     pen.moveTo(...at(0, 1));
     pen.lineTo(...at(1, 1));
-    pen.strokeStyle = "rgba(232, 236, 240, 0.18)";
+    pen.strokeStyle = "#4c4c4c";
     pen.stroke();
   }
   pen.beginPath();
@@ -467,15 +467,15 @@ function drawGraph() {
   pen.lineTo(...a);
   pen.moveTo(...end);
   pen.lineTo(...b);
-  pen.strokeStyle = "#447480";
+  pen.strokeStyle = "#589daf";
   pen.stroke();
   pen.beginPath();
   pen.moveTo(...start);
   pen.bezierCurveTo(...a, ...b, ...end);
   pen.lineWidth = 2;
-  pen.strokeStyle = "#edf8fa";
+  pen.strokeStyle = "#edf7f9";
   pen.stroke();
-  pen.fillStyle = "#7fd4e2";
+  pen.fillStyle = "#86d5e1";
   [a, b].forEach(([x, y]) => {
     pen.beginPath();
     pen.arc(x, y, 5, 0, 2 * Math.PI);
@@ -614,4 +614,4 @@ selectedCurve = curveIndex(points);
 renderLibrary();
 syncCurve();
 renderPresets();
-report(cepBridge ? "FourthWall 0.16.0 · Ready" : "Panel preview. Timeline actions require After Effects.", "idle");
+report(cepBridge ? "FourthWall 0.16.1 · Panel loaded" : "Panel preview. Timeline actions require After Effects.", "idle");

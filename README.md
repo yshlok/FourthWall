@@ -1,6 +1,6 @@
 # FourthWall
 
-**FourthWall** is an Adobe After Effects CEP extension (`v0.16.0`) built for fast timeline editing, keyframe graph shaping, preset shortcuts, and FFmpeg-powered dead-frame / scene-cut analysis.
+**FourthWall** is an Adobe After Effects CEP extension (`v0.16.1`) built for fast timeline editing, keyframe graph shaping, preset shortcuts, and FFmpeg-powered dead-frame / scene-cut analysis.
 
 > **Compatibility:** Adobe After Effects `17.0` (`2020`) and newer (`AEFT [17.0,99.9]`, CSXS 9+).
 
