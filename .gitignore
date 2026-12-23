@@ -1,5 +1,6 @@
 # Keep large binaries and OS/temp artifacts out of Git
 bin/
+.impeccable/
 *.exe
 *.dll
 *.bin

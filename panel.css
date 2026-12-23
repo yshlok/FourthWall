@@ -111,7 +111,7 @@ input[type="checkbox"] { accent-color: var(--accent); min-height: auto; cursor: 
 }
 .curve-tile { min-width: 0; display: grid; place-items: center; padding: 3px; }
 .curve-tile canvas { display: block; width: min(100%, 36px); height: auto; }
-#preset-mode { font-size: 11px; }
+#preset-mode { font-size: 12px; }
 footer { min-height: 34px; padding: 7px 12px; color: var(--muted); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 footer[data-state="error"] { color: #ffc0ba; }
 .tool-card {
@@ -152,7 +152,7 @@ footer[data-state="error"] { color: #ffc0ba; }
 }
 .progress-stats {
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -207,7 +207,7 @@ footer[data-state="error"] { color: #ffc0ba; }
 }
 @media (max-width: 305px) {
   .tabs { gap: 3px; }
-  .tabs button { font-size: 11px; }
+  .tabs button { font-size: 12px; }
   .row { flex-wrap: wrap; }
 }
 @media (max-width: 255px) {
