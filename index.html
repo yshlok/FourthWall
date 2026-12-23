@@ -9,24 +9,29 @@
 </head>
 <body>
   <header>
-    <h1>FourthWall</h1>
-    <nav aria-label="Tools">
-      <button data-view="layers" aria-pressed="true">Layers</button>
-      <button data-view="curves" aria-pressed="false">Flow</button>
-      <button data-view="presets" aria-pressed="false">Presets</button>
+    <div class="brand">
+      <h1>FourthWall</h1>
+      <span class="version" aria-label="Version 0.16.0">0.16.0</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Workspace tools">
+      <button role="tab" id="tab-layers" aria-controls="layers" aria-selected="true" data-view="layers" tabindex="0">Layers</button>
+      <button role="tab" id="tab-curves" aria-controls="curves" aria-selected="false" data-view="curves" tabindex="-1">Flow</button>
+      <button role="tab" id="tab-presets" aria-controls="presets" aria-selected="false" data-view="presets" tabindex="-1">Presets</button>
     </nav>
   </header>
   <main>
-    <section id="layers" aria-label="Layers">
-      <h2>Create layer</h2>
-      <div class="grid">
-        <button data-layer="null">Null</button>
-        <button data-layer="adjustment">Adjustment</button>
-        <button data-layer="solid">Solid</button>
-        <button data-layer="camera">Camera</button>
-        <button data-layer="text">Text</button>
+    <section id="layers" role="tabpanel" aria-labelledby="tab-layers">
+      <div class="section-group">
+        <h2>Create layer</h2>
+        <div class="grid">
+          <button data-layer="null">Null</button>
+          <button data-layer="adjustment">Adjustment</button>
+          <button data-layer="solid">Solid</button>
+          <button data-layer="camera">Camera</button>
+          <button data-layer="text">Text</button>
+        </div>
+        <label class="check"><input id="parent-layers" type="checkbox"> Parent selected layers to new layer</label>
       </div>
-      <label class="check"><input id="parent-layers" type="checkbox"> Parent selected layers to new layer</label>
       <div class="divider"></div>
       <div class="grid" role="group" aria-label="Layer shortcuts">
         <button id="new-comp">New Comp</button>
@@ -36,27 +41,29 @@
         <button id="unprecomp">Unprecomp</button>
         <button id="sequence-layers">Sequence</button>
         <button id="add-tracking" title="Add a Tracking animator to selected text layers">Tracking</button>
-        <button id="set-overlay" title="Set the selected layers' blending mode to Overlay">Overlay</button>
+        <button id="set-overlay" title="Set selected layers' blending mode to Overlay">Overlay</button>
         <button id="audio-keyframes" title="Convert selected layer audio to keyframes">Audio Keys</button>
-        <button id="split-scene" title="Detect scene cuts and split the selected layer">Split Scene</button>
+        <button id="split-scene" title="Detect scene cuts and split selected layer">Split Scene</button>
         <button id="frame-blending" title="Enable Pixel Motion frame blending on selected layers">Frame Blend</button>
         <button id="motion-blur" title="Enable motion blur on selected layers">Motion Blur</button>
       </div>
       <div class="divider"></div>
-      <div class="row">
-        <h2>Align to</h2>
-        <select id="align-target" aria-label="Alignment target">
-          <option value="selection">Selection</option>
-          <option value="composition" selected>Composition</option>
-        </select>
-      </div>
-      <div class="align" role="group" aria-label="Align layers">
-        <button data-align="left" aria-label="Align left edges" title="Align left edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3v18M8 8h11M8 16h7"/></svg></button>
-        <button data-align="center" aria-label="Align horizontal centers" title="Align horizontal centers"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M5 8h14M8 16h8"/></svg></button>
-        <button data-align="right" aria-label="Align right edges" title="Align right edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 3v18M5 8h11M9 16h7"/></svg></button>
-        <button data-align="top" aria-label="Align top edges" title="Align top edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18M8 8v11M16 8v7"/></svg></button>
-        <button data-align="middle" aria-label="Align vertical centers" title="Align vertical centers"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h18M8 5v14M16 8v8"/></svg></button>
-        <button data-align="bottom" aria-label="Align bottom edges" title="Align bottom edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M8 5v11M16 9v7"/></svg></button>
+      <div class="section-group">
+        <div class="row">
+          <h2>Align to</h2>
+          <select id="align-target" aria-label="Alignment target">
+            <option value="selection">Selection</option>
+            <option value="composition" selected>Composition</option>
+          </select>
+        </div>
+        <div class="align" role="group" aria-label="Align layers">
+          <button data-align="left" aria-label="Align left edges" title="Align left edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3v18M8 8h11M8 16h7"/></svg></button>
+          <button data-align="center" aria-label="Align horizontal centers" title="Align horizontal centers"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M5 8h14M8 16h8"/></svg></button>
+          <button data-align="right" aria-label="Align right edges" title="Align right edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 3v18M5 8h11M9 16h7"/></svg></button>
+          <button data-align="top" aria-label="Align top edges" title="Align top edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18M8 8v11M16 8v7"/></svg></button>
+          <button data-align="middle" aria-label="Align vertical centers" title="Align vertical centers"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h18M8 5v14M16 8v8"/></svg></button>
+          <button data-align="bottom" aria-label="Align bottom edges" title="Align bottom edges"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M8 5v11M16 9v7"/></svg></button>
+        </div>
       </div>
       <div class="divider"></div>
       <div class="tool-card">
@@ -78,7 +85,8 @@
             <button id="cancel-detect">Cancel</button>
           </div>
         </div>
-        <label class="row">Dead-frame sensitivity
+        <label class="row" for="repeat-tolerance">
+          <span>Sensitivity</span>
           <select id="repeat-tolerance">
             <option value="0">Exact duplicates</option>
             <option value="0.75" selected>Near duplicates</option>
@@ -86,9 +94,9 @@
           </select>
         </label>
       </div>
-      <button class="primary" id="clear-disk-cache">Clear disk cache</button>
+      <button class="primary full" id="clear-disk-cache">Clear disk cache</button>
     </section>
-    <section id="curves" aria-label="Flow" hidden>
+    <section id="curves" role="tabpanel" aria-labelledby="tab-curves" hidden>
       <div class="curve-plot">
         <canvas id="graph" width="256" height="256" aria-label="Cubic Bézier editor. Use the coordinate fields for keyboard input."></canvas>
       </div>
@@ -107,21 +115,29 @@
         <button id="read-curve" title="Read the curve from two adjacent keyframes">Read</button>
         <button class="primary apply-big" id="apply-curve" title="Apply to selected keyframes">Apply</button>
       </div>
-      <h2>Library</h2>
-      <div id="curve-library" role="group" aria-label="Saved curves and built-in curves"></div>
+      <div class="section-group">
+        <h2>Library</h2>
+        <div id="curve-library" role="group" aria-label="Saved curves and built-in curves"></div>
+      </div>
     </section>
-    <section id="presets" aria-label="Presets" hidden>
-      <div class="row"><h2>Preset shortcuts</h2><div class="compact-actions">
-        <button id="arrange-presets" aria-pressed="false" disabled>Arrange</button>
-        <button id="add-preset">Add .ffx</button>
-      </div></div>
+    <section id="presets" role="tabpanel" aria-labelledby="tab-presets" hidden>
+      <div class="row">
+        <h2>Preset shortcuts</h2>
+        <div class="compact-actions">
+          <button id="arrange-presets" aria-pressed="false" disabled>Arrange</button>
+          <button id="add-preset">Add .ffx</button>
+        </div>
+      </div>
       <input class="full" id="preset-search" type="search" placeholder="Search presets" aria-label="Search presets">
       <label class="check"><input id="stack-effects" type="checkbox" checked> Stack effects</label>
       <p id="preset-mode">Keep existing effects and text animators.</p>
       <div id="preset-list"></div>
     </section>
   </main>
-  <footer id="status" role="status" aria-live="polite">Starting FourthWall 0.15.1…</footer>
+  <footer id="status" role="status" aria-live="polite" data-state="idle">
+    <span class="status-dot" aria-hidden="true"></span>
+    <span id="status-text">Starting FourthWall 0.16.0…</span>
+  </footer>
   <script src="./panel.js"></script>
   <script src="./frame-engine.js"></script>
   <script src="./frames.js"></script>

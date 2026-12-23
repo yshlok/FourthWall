@@ -66,7 +66,7 @@
   let engine;
   let installed = {};
   function getEngine() {
-    if (!cepBridge || !window.cep_node) throw new Error("Open FourthWall in After Effects to process media.");
+    if (!cepBridge || !window.cep_node) throw new Error("Open FourthWall in After Effects to scan footage.");
     if (!engine) engine = createFrameEngine(window.cep_node);
     return engine;
   }
@@ -81,19 +81,14 @@
   });
 
   async function readClip() {
-    const token = await host("selectedClip", [false, true]);
+    const token = await host("selectedClip");
     const parts = token.split("|");
     const clip = {
       token,
       path: decodeURIComponent(parts[0]),
       first: Number(parts[3]),
       count: Number(parts[4]),
-      fps: Number(parts[5]),
-      precomp: parts[10] === "precomp",
-      bits: Number(parts[11]),
-      name: decodeURIComponent(parts[15] || ""),
-      width: Number(parts[16]),
-      height: Number(parts[17])
+      fps: Number(parts[5])
     };
     clip.signature = getEngine().signature(clip.path);
     return clip;
@@ -160,8 +155,8 @@
         if (done < clip.count && now - lastDraw < 60) return;
         lastDraw = now;
         const pct = Math.min(100, Math.round((done / clip.count) * 100));
-        report("Scanning scene cuts… " + pct + "% (" + done + "/" + clip.count + ")");
-      }, job, msg => report(msg));
+        report("Scanning scene cuts… " + pct + "% (" + done + "/" + clip.count + ")", "working");
+      }, job, msg => report(msg, "working"));
       verifySource(clip);
       if (!cuts.length) return "No scene cuts detected in this clip.";
       return host("splitSceneAtCuts", [clip.token, cuts]);

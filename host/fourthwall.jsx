@@ -494,32 +494,25 @@ var FourthWall = (function () {
         };
     }
 
-    function describeClip(comp, layer, allowPrecomp, timeline) {
-        if (!(layer instanceof AVLayer) || !layer.hasVideo) throw new Error("Select one video or precomp layer.");
+    function describeClip(comp, layer) {
+        if (!(layer instanceof AVLayer) || !layer.hasVideo) throw new Error("Select one local video layer.");
         var source = layer.source;
-        var precomp = allowPrecomp && source instanceof CompItem;
-        var path = "";
-        if (!precomp) {
-            if (!(source instanceof FootageItem) || !source.file || !source.file.exists ||
-                source.mainSource.isStill ||
-                !/\.(mov|mp4|m4v|mxf|avi|mkv|webm|mpg|mpeg|mts|m2ts|wmv)$/i.test(source.file.name)) {
-                throw new Error("Select one local video layer for this action.");
-            }
-            if (source.mainSource.loop !== 1 ||
-                Math.abs(source.mainSource.nativeFrameRate - source.frameRate) > 0.001) {
-                throw new Error("Use footage at its original frame rate without looping.");
-            }
-            if (allowPrecomp && source.mainSource.hasAlpha) throw new Error("This workflow uses opaque video.");
-            path = source.file.fsName;
+        if (!(source instanceof FootageItem) || !source.file || !source.file.exists ||
+            source.mainSource.isStill ||
+            !/\.(mov|mp4|m4v|mxf|avi|mkv|webm|mpg|mpeg|mts|m2ts|wmv)$/i.test(source.file.name)) {
+            throw new Error("Select one local video layer for this action.");
+        }
+        if (source.mainSource.loop !== 1 ||
+            Math.abs(source.mainSource.nativeFrameRate - source.frameRate) > 0.001) {
+            throw new Error("Use footage at its original frame rate without looping.");
         }
         if (layer.timeRemapEnabled) {
-            throw new Error(allowPrecomp ? "Precompose the time-remapped layer first."
-                : "Detect needs a layer without Time Remap. Undo the previous Detect to run it again.");
+            throw new Error("Detect needs a layer without Time Remap. Undo the previous Detect to run it again.");
         }
         if (Math.abs(layer.stretch - 100) > 0.0001 || source.useProxy) {
             throw new Error("Use a layer at its original speed with proxies disabled.");
         }
-        var fps = precomp ? comp.frameRate : source.frameRate;
+        var fps = source.frameRate;
         var start = Math.max(0, layer.inPoint, layer.startTime);
         var end = Math.min(comp.duration, layer.outPoint, layer.startTime + source.duration);
         var sourceStart = (start - layer.startTime) * fps;
@@ -530,23 +523,19 @@ var FourthWall = (function () {
             first: first,
             count: count,
             fps: fps,
-            sourceOffset: Math.max(0, (sourceStart - first) / fps),
             start: start,
             end: end,
             token: [
-                encodeURIComponent(path), comp.id, layer.id, first, count, fps,
-                start, end, layer.startTime, source.id, precomp ? "precomp" : "footage", app.project.bitsPerChannel,
-                timeline ? "timeline" : "source", comp.frameDuration, source.frameRate
+                encodeURIComponent(source.file.fsName), comp.id, layer.id, first, count, fps,
+                start, end, layer.startTime, source.id, comp.frameDuration, source.frameRate
             ].join("|")
         };
     }
 
-    function selectedClip(allowPrecomp, timeline) {
+    function selectedClip() {
         var comp = activeComp();
-        if (comp.selectedLayers.length !== 1) throw new Error("Select one video or precomp layer.");
-        var layer = comp.selectedLayers[0];
-        return describeClip(comp, layer, allowPrecomp, timeline).token + "|" + encodeURIComponent(layer.name) +
-            "|" + layer.source.width + "|" + layer.source.height;
+        if (comp.selectedLayers.length !== 1) throw new Error("Select one local video layer.");
+        return describeClip(comp, comp.selectedLayers[0]).token;
     }
 
     function checkedClip(token) {
@@ -556,8 +545,8 @@ var FourthWall = (function () {
         if (!(comp instanceof CompItem) || !layer || layer.containingComp.id !== comp.id) {
             throw new Error("The original clip is no longer available.");
         }
-        var clip = describeClip(comp, layer, fields[10] === "precomp", fields[12] === "timeline");
-        if (clip.token !== fields.slice(0, 15).join("|")) throw new Error("The clip changed during processing. Select it and run the operation again.");
+        var clip = describeClip(comp, layer);
+        if (clip.token !== token) throw new Error("The clip changed during processing. Select it and run the operation again.");
         clip.comp = comp;
         clip.layer = layer;
         return clip;
@@ -1086,7 +1075,7 @@ var FourthWall = (function () {
             case "applyPreset": result = applyPreset(decodeURIComponent(args[0]), args[1]); break;
             case "applyCurve": result = applyCurve(args[0], args[1], args[2], args[3], args[4]); break;
             case "readCurve": result = readCurve(); break;
-            case "selectedClip": result = selectedClip(args[0], args[1]); break;
+            case "selectedClip": result = selectedClip(); break;
             case "markDetectedFrames": result = markDetectedFrames(args[0], args[1]); break;
             case "regroupFrames": result = regroupFrames(); break;
             case "clearDiskCache": result = clearDiskCache(); break;

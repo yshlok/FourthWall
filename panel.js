@@ -3,12 +3,14 @@
 const byId = id => document.getElementById(id);
 const cepBridge = window.__adobe_cep__;
 const panelStatus = byId("status");
+const panelStatusText = byId("status-text");
 const activeLanes = new Set();
 let hostQueue = Promise.resolve();
 
-function report(message, error = false) {
-  panelStatus.textContent = message;
-  panelStatus.classList.toggle("error", error);
+function report(message, state = "ok") {
+  const resolved = state === true ? "error" : state === false ? "ok" : state;
+  panelStatusText.textContent = message;
+  panelStatus.dataset.state = resolved;
 }
 
 function readList(key, valid) {
@@ -69,13 +71,16 @@ async function perform(button, action, lane = "ae") {
   if (activeLanes.has(lane)) return;
   activeLanes.add(lane);
   button.disabled = true;
-  report("Working…");
+  button.setAttribute("aria-busy", "true");
+  report("Working…", "working");
   try {
-    report(await action());
+    const message = await action();
+    report(message || "Done.", "ok");
   } catch (error) {
-    report(error.message, true);
+    report((error && error.message) || String(error), "error");
   } finally {
     activeLanes.delete(lane);
+    button.removeAttribute("aria-busy");
     button.disabled = false;
   }
 }
@@ -85,17 +90,30 @@ function bind(id, action, lane = "ae") {
   button.addEventListener("click", () => perform(button, action, lane));
 }
 
-document.querySelectorAll("[data-view]").forEach(button => {
-  button.addEventListener("click", () => {
-    const view = button.dataset.view;
-    document.querySelectorAll("[data-view]").forEach(tab => {
-      const selected = tab === button;
-      byId(tab.dataset.view).hidden = !selected;
-      tab.setAttribute("aria-pressed", String(selected));
-    });
-    if (view === "curves") drawGraph();
+const tabs = Array.from(document.querySelectorAll('[role="tab"][data-view]'));
+function activateTab(button, moveFocus = false) {
+  const view = button.dataset.view;
+  tabs.forEach(tab => {
+    const selected = tab === button;
+    byId(tab.dataset.view).hidden = !selected;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  if (moveFocus) button.focus();
+  if (view === "curves") drawGraph();
+}
+
+tabs.forEach((button, index) => {
+  button.addEventListener("click", () => activateTab(button));
+  button.addEventListener("keydown", event => {
+    const offsets = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: tabs.length - 1 - index };
+    if (!Object.prototype.hasOwnProperty.call(offsets, event.key)) return;
+    event.preventDefault();
+    const next = (index + offsets[event.key] + tabs.length) % tabs.length;
+    activateTab(tabs[next], true);
   });
 });
+
 document.querySelectorAll("[data-layer]").forEach(button => {
   button.addEventListener("click", () => perform(button, () =>
     host("create", [button.dataset.layer, byId("parent-layers").checked])));
@@ -150,6 +168,7 @@ function renderPresets(focusPath) {
   list.textContent = "";
   if (!matching.length) {
     const empty = document.createElement("p");
+    empty.className = "empty-state";
     empty.textContent = presets.length ? "No matching presets." : "Add .ffx files to create one-click shortcuts.";
     list.appendChild(empty);
   }
@@ -165,9 +184,9 @@ function renderPresets(focusPath) {
       saveList(presetKey, next);
       presets = next;
       renderPresets(moved);
-      report("Moved " + presetName(moved) + ".");
+      report("Moved " + presetName(moved) + ".", "ok");
     } catch (_) {
-      report("Could not save the preset order.", true);
+      report("Could not save the preset order.", "error");
     }
   }
   matching.forEach((path, index) => {
@@ -237,7 +256,7 @@ function renderPresets(focusPath) {
 arrangePresets.addEventListener("click", () => {
   arrangingPresets = !arrangingPresets;
   renderPresets();
-  report(arrangingPresets ? "Drag presets or use the arrow keys on a focused preset." : "Preset order saved.");
+  report(arrangingPresets ? "Drag presets or use the arrow keys on a focused preset." : "Preset order saved.", "ok");
 });
 byId("preset-search").addEventListener("input", () => renderPresets());
 bind("add-preset", async () => {
@@ -302,9 +321,10 @@ const library = byId("curve-library");
 const deleteCurve = byId("delete-curve");
 const graph = byId("graph");
 const pen = graph.getContext("2d");
-const inset = 13;
+const inset = 14;
 let drag = null;
-deleteCurve.addEventListener("click", () => {
+
+function removeSelectedCurve() {
   const index = selectedCurve;
   if (index < 0) return;
   try {
@@ -322,11 +342,13 @@ deleteCurve.addEventListener("click", () => {
     renderLibrary();
     const nearest = library.children[Math.min(index, library.children.length - 1)];
     (nearest || byId("save-curve")).focus();
-    report("Deleted curve.");
+    report("Deleted curve.", "ok");
   } catch (_) {
-    report("Could not save changes to the curve library.", true);
+    report("Could not save changes to the curve library.", "error");
   }
-});
+}
+
+deleteCurve.addEventListener("click", removeSelectedCurve);
 library.addEventListener("contextmenu", event => event.preventDefault());
 
 function selectCurve(index) {
@@ -346,6 +368,7 @@ function renderLibrary() {
   defaultCurves.concat(saved).forEach((entry, i) => {
     const tile = document.createElement("button");
     tile.className = "curve-tile";
+    tile.title = entry.name;
     tile.setAttribute("aria-label", entry.name);
     const thumbnail = document.createElement("canvas");
     thumbnail.width = 56;
@@ -359,7 +382,7 @@ function renderLibrary() {
       preview.beginPath();
       preview.moveTo(5, y(0));
       preview.bezierCurveTo(5 + a * 46, y(b), 5 + c * 46, y(d), 51, y(1));
-      preview.strokeStyle = "#86d5e1";
+      preview.strokeStyle = "#7fd4e2";
       preview.lineWidth = 2.5;
       preview.stroke();
     }
@@ -378,7 +401,13 @@ function renderLibrary() {
     }
     tile.addEventListener("contextmenu", selectForDeletion);
     tile.addEventListener("keydown", event => {
-      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) selectForDeletion(event);
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        selectForDeletion(event);
+      } else if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        selectCurve(i);
+        removeSelectedCurve();
+      }
     });
     library.appendChild(tile);
   });
@@ -422,7 +451,7 @@ function drawGraph() {
     pen.lineTo(...at(1, row));
   }
   pen.lineWidth = 1;
-  pen.strokeStyle = "#363636";
+  pen.strokeStyle = "rgba(232, 236, 240, 0.08)";
   pen.stroke();
   if (range[0] < 0 || range[1] > 1) {
     pen.beginPath();
@@ -430,7 +459,7 @@ function drawGraph() {
     pen.lineTo(...at(1, 0));
     pen.moveTo(...at(0, 1));
     pen.lineTo(...at(1, 1));
-    pen.strokeStyle = "#4c4c4c";
+    pen.strokeStyle = "rgba(232, 236, 240, 0.18)";
     pen.stroke();
   }
   pen.beginPath();
@@ -438,15 +467,15 @@ function drawGraph() {
   pen.lineTo(...a);
   pen.moveTo(...end);
   pen.lineTo(...b);
-  pen.strokeStyle = "#589daf";
+  pen.strokeStyle = "#447480";
   pen.stroke();
   pen.beginPath();
   pen.moveTo(...start);
   pen.bezierCurveTo(...a, ...b, ...end);
   pen.lineWidth = 2;
-  pen.strokeStyle = "#edf7f9";
+  pen.strokeStyle = "#edf8fa";
   pen.stroke();
-  pen.fillStyle = "#86d5e1";
+  pen.fillStyle = "#7fd4e2";
   [a, b].forEach(([x, y]) => {
     pen.beginPath();
     pen.arc(x, y, 5, 0, 2 * Math.PI);
@@ -476,16 +505,28 @@ function readCoordinates() {
   return next.map(point => Number(point.toFixed(6)));
 }
 
-fields.forEach(input => input.addEventListener("input", () => {
-  selectCurve(-1);
-  try {
-    points = readCoordinates();
-    saveLastCurve(points);
-    drawGraph();
-  } catch (_) {
-    // A field may be temporarily empty while typing.
-  }
-}));
+fields.forEach(input => {
+  input.addEventListener("input", () => {
+    selectCurve(-1);
+    try {
+      points = readCoordinates();
+      saveLastCurve(points);
+      drawGraph();
+    } catch (_) {
+      // Allow partial input while typing.
+    }
+  });
+  input.addEventListener("change", () => {
+    try {
+      points = readCoordinates();
+      selectCurve(curveIndex(points));
+      syncCurve();
+    } catch (error) {
+      report(error.message, "error");
+    }
+  });
+});
+
 graph.addEventListener("pointerdown", event => {
   if (drag || event.button !== 0) return;
   const rect = graph.getBoundingClientRect();
@@ -507,10 +548,17 @@ function moveCurveHandle(event, rect) {
   selectCurve(-1);
   syncCurve();
 }
+function endCurveDrag() {
+  if (!drag) return;
+  drag = null;
+  drawGraph();
+}
 graph.addEventListener("pointermove", event => {
   if (drag && drag.pointer === event.pointerId) moveCurveHandle(event, graph.getBoundingClientRect());
 });
-graph.addEventListener("lostpointercapture", () => { drag = null; drawGraph(); });
+graph.addEventListener("pointerup", endCurveDrag);
+graph.addEventListener("pointercancel", endCurveDrag);
+graph.addEventListener("lostpointercapture", endCurveDrag);
 window.addEventListener("resize", drawGraph);
 if (typeof ResizeObserver !== "undefined") {
   const graphResize = new ResizeObserver(drawGraph);
@@ -528,9 +576,9 @@ byId("reverse-curve").addEventListener("click", () => {
     ];
     selectCurve(curveIndex(points));
     syncCurve();
-    report("Reversed curve.");
+    report("Reversed curve.", "ok");
   } catch (error) {
-    report(error.message, true);
+    report(error.message, "error");
   }
 });
 bind("apply-curve", () => host("applyCurve", readCoordinates().concat(easeMode)));
@@ -551,7 +599,10 @@ bind("save-curve", () => {
     syncCurve();
     return "Selected the matching curve.";
   }
-  const next = saved.concat({ name: "Saved curve " + (saved.length + 1), points: values });
+  const taken = new Set(saved.map(entry => entry.name));
+  let number = 1;
+  while (taken.has("Saved curve " + number)) number++;
+  const next = saved.concat({ name: "Saved curve " + number, points: values });
   saveList(curveKey, next);
   saved = next;
   selectedCurve = defaultCurves.length + saved.length - 1;
@@ -563,4 +614,4 @@ selectedCurve = curveIndex(points);
 renderLibrary();
 syncCurve();
 renderPresets();
-report(cepBridge ? "FourthWall 0.15.1 · Panel loaded" : "Panel preview. Timeline actions require After Effects.");
+report(cepBridge ? "FourthWall 0.16.0 · Ready" : "Panel preview. Timeline actions require After Effects.", "idle");

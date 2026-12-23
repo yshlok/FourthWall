@@ -2,8 +2,8 @@
 
 function createFrameEngine(node) {
   const fs = node.require("fs");
-  const os = node.require("os");
   const path = node.require("path");
+  const os = node.require("os");
   const { spawn } = node.require("child_process");
   const runtime = node.require("process");
   const Buffer = node.Buffer;
@@ -32,7 +32,7 @@ function createFrameEngine(node) {
   const defaultRunner = createRunner();
 
   function commandPath(command) {
-    if (path.isAbsolute(command) || (command !== "ffmpeg" && command !== "python")) return command;
+    if (path.isAbsolute(command) || command !== "ffmpeg") return command;
     const file = command + (runtime.platform === "win32" ? ".exe" : "");
     const searchPath = runtime.env.Path || runtime.env.PATH || "";
     for (const entry of searchPath.split(path.delimiter)) {
@@ -55,8 +55,7 @@ function createFrameEngine(node) {
       candidates.push(path.join(data, "Adobe", "CEP", "extensions", "FourthWall", "bin"));
       candidates.push(path.join(data, "Adobe", "CEP", "extensions", "com.meyro.layerfy.panel", "bin"));
     }
-    const uniqueBins = Array.from(new Set(candidates));
-    const ffmpegPaths = uniqueBins.map(bin => path.join(bin, "ffmpeg.exe"));
+    const ffmpegPaths = Array.from(new Set(candidates)).map(bin => path.join(bin, "ffmpeg.exe"));
     if (local && path.isAbsolute(local)) {
       ffmpegPaths.push(path.join(local, "Flowframes", "FlowframesData", "pkgs", "av", "ffmpeg.exe"));
     }
@@ -67,18 +66,12 @@ function createFrameEngine(node) {
     return { ffmpeg };
   }
 
-  function run(command, args, onData, onProgress, label = "FFmpeg", cwd, killTree = false, runner = defaultRunner) {
+  function run(command, args, onData, onProgress, label = "FFmpeg", cwd, runner = defaultRunner) {
     if (runner.isRunning()) return Promise.reject(new Error("A processing job is already running."));
     runner.reset();
     return new Promise((resolve, reject) => {
       const child = spawn(commandPath(command), args, { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-      runner.setKill(() => {
-        if (!killTree || !child.pid) return child.kill();
-        const taskkill = path.join(runtime.env.SystemRoot || "C:/Windows", "System32", "taskkill.exe");
-        const closer = spawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-        closer.once("error", () => child.kill());
-        closer.once("close", code => { if (code !== 0 && child.exitCode === null) child.kill(); });
-      });
+      runner.setKill(() => child.kill());
       let log = "";
       let progress = "";
       let failure;
@@ -115,33 +108,20 @@ function createFrameEngine(node) {
     });
   }
 
-  function frameRate(fps, factor = 1) {
-    for (const nominal of [24, 30, 48, 60, 90, 120, 240]) {
-      if (Math.abs(fps - nominal * 1000 / 1001) < 0.001) return nominal * 1000 * factor + "/1001";
-    }
-    return (fps * factor).toFixed(6);
-  }
-
   function inputArgs(clip, seek) {
-    if (clip.sequence) {
-      return ["-hide_banner", "-loglevel", "error", "-nostdin", "-filter_threads", decodeThreads,
-        "-threads", decodeThreads, "-framerate", frameRate(clip.fps), "-start_number", "1", "-i", clip.path,
-        "-map", "0:v:0", "-an", "-sn", "-dn"];
-    }
-    const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-filter_threads", decodeThreads,
-      "-threads", decodeThreads];
+    const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-filter_threads", decodeThreads, "-threads", decodeThreads];
     if (seek && seek.seekSec) args.push("-ss", seek.seekSec);
     return args.concat(["-i", clip.path, "-map", "0:v:0", "-an", "-sn", "-dn"]);
   }
 
-  function trimFrames(clip, seek, extra = 0) {
+  function trimFrames(clip, seek) {
     const start = seek && seek.seekSec ? 0 : clip.first;
-    return "trim=start_frame=" + start + ":end_frame=" + (start + clip.count + extra) + ",setpts=PTS-STARTPTS";
+    return "trim=start_frame=" + start + ":end_frame=" + (start + clip.count) + ",setpts=PTS-STARTPTS";
   }
 
+  /** Fast stream-copy PTS scan so trims deep inside long files seek near clip.first without decoding from frame 0. */
   async function resolveSeek(command, clip, runner = defaultRunner, onSeek) {
-    if (clip.sequence || clip.precomp || clip.first < 240 ||
-        !/\.(mp4|m4v|mov|mkv|webm|avi)$/i.test(clip.path)) {
+    if (clip.first < 240 || !/\.(mp4|m4v|mov|mkv|webm|avi)$/i.test(clip.path)) {
       return null;
     }
     if (onSeek) onSeek("Seeking to clip trim…");
@@ -149,6 +129,15 @@ function createFrameEngine(node) {
     let tb = 0;
     const pts = [];
     const limit = clip.first + clip.count + 32;
+    const parseLine = line => {
+      if (!tb) {
+        const match = /^#tb 0:\s*(\d+)\/(\d+)/.exec(line);
+        if (match) tb = Number(match[1]) / Number(match[2]);
+      }
+      if (!/^\s*0,/.test(line)) return;
+      const value = Number(line.split(",")[2]);
+      if (Number.isFinite(value)) pts.push(value);
+    };
     await run(command, [
       "-hide_banner", "-loglevel", "error", "-nostdin",
       "-i", clip.path, "-map", "0:v:0", "-an", "-sn", "-dn",
@@ -157,26 +146,9 @@ function createFrameEngine(node) {
     ], chunk => {
       const lines = (pending + chunk.toString()).split("\n");
       pending = lines.pop();
-      for (const line of lines) {
-        if (!tb) {
-          const match = /^#tb 0:\s*(\d+)\/(\d+)/.exec(line);
-          if (match) tb = Number(match[1]) / Number(match[2]);
-        }
-        if (!/^\s*0,/.test(line)) continue;
-        const value = Number(line.split(",")[2]);
-        if (Number.isFinite(value)) pts.push(value);
-      }
-    }, null, "FFmpeg", undefined, false, runner);
-    if (pending.trim()) {
-      if (!tb) {
-        const match = /^#tb 0:\s*(\d+)\/(\d+)/.exec(pending);
-        if (match) tb = Number(match[1]) / Number(match[2]);
-      }
-      if (/^\s*0,/.test(pending)) {
-        const value = Number(pending.split(",")[2]);
-        if (Number.isFinite(value)) pts.push(value);
-      }
-    }
+      lines.forEach(parseLine);
+    }, null, "FFmpeg", undefined, runner);
+    if (pending.trim()) parseLine(pending);
     if (!tb || pts.length <= clip.first) return null;
     pts.sort((a, b) => a - b);
     const midPts = (pts[clip.first - 1] + pts[clip.first]) / 2;
@@ -185,6 +157,44 @@ function createFrameEngine(node) {
     return { seekSec: relSec.toFixed(6) };
   }
 
+  /** Stream decoded rawvideo RGB24 frames of fixed dimensions and invoke onFrame(index, current, previous). */
+  async function streamRawFrames(command, clip, seek, width, height, scaleFlags, onFrame, onProgress, runner) {
+    const bytes = width * height * 3;
+    let current = Buffer.alloc(bytes);
+    let previous = Buffer.alloc(bytes);
+    let offset = 0;
+    let index = 0;
+    let lastReported = -1;
+    const filter = trimFrames(clip, seek) + ",scale=" + width + ":" + height + ":flags=" + scaleFlags + ",format=rgb24";
+    await run(command, inputArgs(clip, seek).concat([
+      "-vf", filter, "-c:v", "rawvideo", "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"
+    ]), chunk => {
+      let start = 0;
+      while (start < chunk.length) {
+        const length = Math.min(bytes - offset, chunk.length - start);
+        chunk.copy(current, offset, start, start + length);
+        start += length;
+        offset += length;
+        if (offset !== bytes) continue;
+        const keepRef = onFrame(index, current, previous);
+        if (keepRef) {
+          const swap = previous;
+          previous = current;
+          current = swap;
+        }
+        index++;
+        offset = 0;
+      }
+      if (onProgress && index !== lastReported) {
+        lastReported = index;
+        onProgress(index);
+      }
+    }, null, "FFmpeg", undefined, runner);
+    if (!index || offset) throw new Error("FFmpeg did not return a complete video frame.");
+    return index;
+  }
+
+  /** SHA-256 framehash check for exact duplicate detection on constant-frame-rate footage. */
   async function detectExact(command, clip, progress, runner = defaultRunner, onSeek) {
     const seek = await resolveSeek(command, clip, runner, onSeek);
     let pending = "";
@@ -216,7 +226,7 @@ function createFrameEngine(node) {
         lastReported = total;
         progress(total);
       }
-    }, null, "FFmpeg", undefined, false, runner);
+    }, null, "FFmpeg", undefined, runner);
     if (!total || pending.trim()) throw new Error("FFmpeg did not return complete frame fingerprints.");
     return { kept, total };
   }
@@ -246,46 +256,20 @@ function createFrameEngine(node) {
   async function detect(command, clip, tolerance, progress, runner = defaultRunner, onSeek) {
     if (tolerance === 0) return detectExact(command, clip, progress, runner, onSeek);
     const seek = await resolveSeek(command, clip, runner, onSeek);
-    // Check small regions separately so local movement survives a mostly static frame.
     const width = 256;
     const height = 144;
-    const bytes = width * height * 3;
-    let current = Buffer.alloc(bytes);
-    let reference = Buffer.alloc(bytes);
-    let offset = 0;
-    let index = 0;
-    let lastReported = -1;
     const kept = [];
-    const filter = trimFrames(clip, seek) + ",scale=" + width + ":" + height + ":flags=area,format=rgb24";
-    await run(command, inputArgs(clip, seek).concat([
-      "-vf", filter, "-c:v", "rawvideo", "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"
-    ]), chunk => {
-      let start = 0;
-      while (start < chunk.length) {
-        const length = Math.min(bytes - offset, chunk.length - start);
-        chunk.copy(current, offset, start, start + length);
-        start += length;
-        offset += length;
-        if (offset !== bytes) continue;
-        if (!index || hasLocalChange(current, reference, width, height, tolerance)) {
-          kept.push(index);
-          const previous = reference;
-          reference = current;
-          current = previous;
-        }
-        index++;
-        offset = 0;
+    const total = await streamRawFrames(command, clip, seek, width, height, "area", (index, current, reference) => {
+      if (!index || hasLocalChange(current, reference, width, height, tolerance)) {
+        kept.push(index);
+        return true;
       }
-      if (index !== lastReported) {
-        lastReported = index;
-        progress(index);
-      }
-    }, null, "FFmpeg", undefined, false, runner);
-    if (!index || offset) throw new Error("FFmpeg did not return a complete video frame.");
-    return { kept, total: index };
+      return false;
+    }, progress, runner);
+    return { kept, total };
   }
 
-  function frameDiffMetrics(current, previous, width, height) {
+  function isSceneCut(current, previous, width, height) {
     const pixels = width * height;
     const bytes = pixels * 3;
     const histA = new Uint32Array(64);
@@ -303,41 +287,11 @@ function createFrameEngine(node) {
     }
     let histL1 = 0;
     for (let b = 0; b < 64; b++) histL1 += Math.abs(histA[b] - histB[b]);
-
-    let maxTileMad = 0;
-    const tile = 8;
-    const stride = width * 3;
-    const tileBytes = tile * 3;
-    const tileSamples = tile * tile * 3;
-    for (let y = 0; y + tile <= height; y += tile) {
-      for (let x = 0; x + tile <= width; x += tile) {
-        let tileSum = 0;
-        const base = y * stride + x * 3;
-        for (let row = 0; row < tile; row++) {
-          const start = base + row * stride;
-          for (let i = start; i < start + tileBytes; i++) {
-            tileSum += Math.abs(current[i] - previous[i]);
-          }
-        }
-        const tileMad = tileSum / tileSamples;
-        if (tileMad > maxTileMad) maxTileMad = tileMad;
-      }
-    }
-    return {
-      mad: sum / bytes,
-      changedRatio: changed / pixels,
-      histDiff: histL1 / (2 * pixels),
-      maxTileMad
-    };
-  }
-
-  function isSceneCut(metrics, strict = true) {
-    if (strict) {
-      return (metrics.mad >= 70 && metrics.changedRatio >= 0.85 && metrics.histDiff >= 0.42) ||
-        (metrics.mad >= 95 && metrics.changedRatio >= 0.92);
-    }
-    return (metrics.mad >= 62 && metrics.changedRatio >= 0.82 && metrics.histDiff >= 0.36) ||
-      (metrics.mad >= 90 && metrics.changedRatio >= 0.90);
+    const mad = sum / bytes;
+    const changedRatio = changed / pixels;
+    const histDiff = histL1 / (2 * pixels);
+    return (mad >= 62 && changedRatio >= 0.82 && histDiff >= 0.36) ||
+      (mad >= 90 && changedRatio >= 0.90);
   }
 
   async function detectCutsForSplit(command, clip, progress, runner = defaultRunner, onSeek) {
@@ -345,39 +299,11 @@ function createFrameEngine(node) {
     const seek = await resolveSeek(command, clip, runner, onSeek);
     const width = 128;
     const height = 72;
-    const bytes = width * height * 3;
-    let current = Buffer.alloc(bytes);
-    let previous = Buffer.alloc(bytes);
-    let offset = 0;
-    let index = 0;
-    let lastReported = -1;
     const cuts = [];
-    const filter = trimFrames(clip, seek) + ",scale=" + width + ":" + height + ":flags=fast_bilinear,format=rgb24";
-    await run(command, inputArgs(clip, seek).concat([
-      "-vf", filter, "-c:v", "rawvideo", "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"
-    ]), chunk => {
-      let start = 0;
-      while (start < chunk.length) {
-        const length = Math.min(bytes - offset, chunk.length - start);
-        chunk.copy(current, offset, start, start + length);
-        start += length;
-        offset += length;
-        if (offset !== bytes) continue;
-        if (index > 0 && isSceneCut(frameDiffMetrics(current, previous, width, height), false)) {
-          cuts.push(index);
-        }
-        const swap = previous;
-        previous = current;
-        current = swap;
-        index++;
-        offset = 0;
-      }
-      if (progress && index !== lastReported) {
-        lastReported = index;
-        progress(index);
-      }
-    }, null, "FFmpeg", undefined, false, runner);
-    if (!index || offset) throw new Error("FFmpeg did not return a complete video frame.");
+    await streamRawFrames(command, clip, seek, width, height, "fast_bilinear", (index, current, previous) => {
+      if (index > 0 && isSceneCut(current, previous, width, height)) cuts.push(index);
+      return true;
+    }, progress, runner);
     return cuts;
   }
 
