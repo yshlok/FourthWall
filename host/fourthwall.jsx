@@ -689,9 +689,9 @@ var FourthWall = (function () {
                 var output = item.outputModule(1);
                 if (output && output.file) {
                     var orig = output.file;
-                    var extMatch = /\.[^.\\/]+$/.exec(orig.name);
-                    var ext = extMatch ? extMatch[0] : "";
-                    var safe = entry.layer.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "") || ("Layer_" + entry.layer.index);
+                    var dot = orig.name.lastIndexOf(".");
+                    var ext = dot > 0 ? orig.name.slice(dot) : "";
+                    var safe = entry.layer.name.replace(new RegExp('[<>:"/\\\\|?*\\x00-\\x1f]', "g"), "_").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "") || ("Layer_" + entry.layer.index);
                     var folder = orig.parent ? orig.parent.fsName : "";
                     if (folder) {
                         var candidate = new File(folder + "/" + safe + ext);

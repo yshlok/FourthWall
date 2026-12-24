@@ -615,4 +615,4 @@ selectedCurve = curveIndex(points);
 renderLibrary();
 syncCurve();
 renderPresets();
-report(cepBridge ? "FourthWall 0.16.2 · Panel loaded" : "Panel preview. Timeline actions require After Effects.", "idle");
+report(cepBridge ? "FourthWall 0.16.3 · Panel loaded" : "Panel preview. Timeline actions require After Effects.", "idle");
