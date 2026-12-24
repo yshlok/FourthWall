@@ -655,42 +655,84 @@ var FourthWall = (function () {
         return "Opened After Effects' Clear Disk Cache command.";
     }
 
+    function applyAviOutputFormat(output) {
+        if (!output) return false;
+        var fmt = "";
+        try { fmt = String(output.getSettings(GetSettingsFormat.STRING).Format || ""); } catch (_) {}
+        if (/^(?:AVI|Video for Windows)$/i.test(fmt)) return true;
+        var templates = output.templates || [];
+        var candidates = ["AVI", "Lossless"];
+        for (var c = 0; c < candidates.length; c++) {
+            for (var t = 0; t < templates.length; t++) {
+                if (templates[t] !== candidates[c]) continue;
+                try {
+                    output.applyTemplate(candidates[c]);
+                    fmt = String(output.getSettings(GetSettingsFormat.STRING).Format || "");
+                    if (/^(?:AVI|Video for Windows)$/i.test(fmt)) return true;
+                } catch (_) {}
+            }
+        }
+        var formatNames = ["AVI", "Video for Windows"];
+        for (var f = 0; f < formatNames.length; f++) {
+            try {
+                output.setSettings({ "Format": formatNames[f] });
+                fmt = String(output.getSettings(GetSettingsFormat.STRING).Format || "");
+                if (/^(?:AVI|Video for Windows)$/i.test(fmt)) return true;
+            } catch (_) {}
+        }
+        return false;
+    }
+
     function exportSelectedLayers() {
         var comp = activeComp();
+        var queue = app.project.renderQueue;
+        if (queue.rendering) throw new Error("Wait for the current Render Queue render to finish before queuing clips.");
         var selected = comp.selectedLayers;
         if (!selected.length) throw new Error("Select at least one layer to export.");
+        var step = comp.frameDuration;
+        var totalTicks = Math.max(1, Math.round(comp.duration / step));
         var entries = [];
         var skipped = 0;
-        var minSpan = comp.frameDuration * 0.5;
         for (var i = 0; i < selected.length; i++) {
             var layer = selected[i];
-            var start = Math.max(0, Math.min(layer.inPoint, layer.outPoint));
-            var end = Math.min(comp.duration, Math.max(layer.inPoint, layer.outPoint));
-            var duration = end - start;
-            if (duration < minSpan) {
+            var rawStart = Math.max(0, Math.min(layer.inPoint, layer.outPoint));
+            var rawEnd = Math.min(comp.duration, Math.max(layer.inPoint, layer.outPoint));
+            var firstTick = Math.ceil(rawStart / step - 0.001);
+            var lastTick = Math.ceil(rawEnd / step - 0.001);
+            if (lastTick > totalTicks) lastTick = totalTicks;
+            if (lastTick <= firstTick) {
                 skipped++;
                 continue;
             }
-            entries.push({ layer: layer, start: start, duration: duration });
+            entries.push({
+                layer: layer,
+                start: firstTick * step,
+                duration: (lastTick - firstTick) * step
+            });
         }
         if (!entries.length) throw new Error("Selected layers have no visible range inside the composition.");
         entries.sort(function (a, b) {
             return Math.abs(a.start - b.start) > 0.00001 ? a.start - b.start : a.layer.index - b.layer.index;
         });
-        var queue = app.project.renderQueue;
         var usedNames = {};
         var added = 0;
+        var allAvi = true;
         for (var j = 0; j < entries.length; j++) {
             var entry = entries[j];
             var item = queue.items.add(comp);
+            // Shrink duration at t=0 before shifting start so AE never clamps against prior Work Area duration.
+            item.timeSpanStart = 0;
+            item.timeSpanDuration = entry.duration;
             item.timeSpanStart = entry.start;
             item.timeSpanDuration = entry.duration;
             try {
                 var output = item.outputModule(1);
+                var isAvi = applyAviOutputFormat(output);
+                if (!isAvi) allAvi = false;
                 if (output && output.file) {
                     var orig = output.file;
                     var dot = orig.name.lastIndexOf(".");
-                    var ext = dot > 0 ? orig.name.slice(dot) : "";
+                    var ext = isAvi ? ".avi" : (dot > 0 ? orig.name.slice(dot) : "");
                     var safe = entry.layer.name.replace(new RegExp('[<>:"/\\\\|?*\\x00-\\x1f]', "g"), "_").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "") || ("Layer_" + entry.layer.index);
                     var folder = orig.parent ? orig.parent.fsName : "";
                     if (folder) {
@@ -704,11 +746,12 @@ var FourthWall = (function () {
                         output.file = candidate;
                     }
                 }
-            } catch (_) {}
+            } catch (_) { allAvi = false; }
             added++;
         }
         try { if (typeof queue.showWindow === "function") queue.showWindow(true); } catch (_) {}
-        return "Queued " + added + (added === 1 ? " clip" : " clips") + " at " + comp.width + "x" + comp.height +
+        return "Queued " + added + (added === 1 ? " clip" : " clips") + (allAvi ? " (AVI)" : "") +
+            " at " + comp.width + "x" + comp.height +
             (skipped ? " (skipped " + skipped + " outside comp)." : " in the Render Queue.");
     }
 
