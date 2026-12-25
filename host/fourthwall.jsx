@@ -655,104 +655,240 @@ var FourthWall = (function () {
         return "Opened After Effects' Clear Disk Cache command.";
     }
 
-    function applyAviOutputFormat(output) {
-        if (!output) return false;
-        var fmt = "";
-        try { fmt = String(output.getSettings(GetSettingsFormat.STRING).Format || ""); } catch (_) {}
-        if (/^(?:AVI|Video for Windows)$/i.test(fmt)) return true;
+    var EXPORT_FORMATS = {
+        avi: {
+            label: "AVI (Lossless)",
+            ext: ".avi",
+            sequence: false,
+            templates: ["Lossless", "AVI"],
+            formats: ["AVI", "Video for Windows"],
+            formatPattern: /^(?:AVI|Video for Windows)$/i
+        },
+        h264: {
+            label: "H.264",
+            ext: ".mp4",
+            sequence: false,
+            templates: [
+                "H.264 - Match Render Settings - 15 Mbps",
+                "H.264 - Match Render Settings - 40 Mbps",
+                "H.264 - Match Render Settings - 5 Mbps",
+                "H.264"
+            ],
+            templatePattern: /^H\.264/i,
+            formats: ["H.264"],
+            formatPattern: /^H\.264$/i
+        },
+        jpeg: {
+            label: "JPEG Sequence",
+            ext: ".jpg",
+            sequence: true,
+            templates: ["JPEG Sequence", "JPEG"],
+            templatePattern: /^JPEG(?:\s+Sequence)?$/i,
+            formats: ["JPEG Sequence", "JPEG"],
+            formatPattern: /^JPEG(?:\s+Sequence)?$/i
+        },
+        png: {
+            label: "PNG Sequence",
+            ext: ".png",
+            sequence: true,
+            templates: ["PNG Sequence", "FourthWall PNG", "PNG"],
+            templatePattern: /^PNG(?:\s+Sequence)?$/i,
+            formats: ["PNG Sequence", "PNG"],
+            formatPattern: /^PNG(?:\s+Sequence)?$/i
+        },
+        quicktime: {
+            label: "QuickTime",
+            ext: ".mov",
+            sequence: false,
+            templates: ["High Quality", "QuickTime", "Apple ProRes 422"],
+            templatePattern: /^QuickTime/i,
+            formats: ["QuickTime"],
+            formatPattern: /^QuickTime$/i
+        },
+        mp3: {
+            label: "MP3",
+            ext: ".mp3",
+            sequence: false,
+            templates: ["MP3"],
+            templatePattern: /^MP3/i,
+            formats: ["MP3", "MP3 Audio"],
+            formatPattern: /^MP3(?:\s+Audio)?$/i
+        },
+        wav: {
+            label: "WAV",
+            ext: ".wav",
+            sequence: false,
+            templates: ["WAV", "Wave", "Waveform Audio"],
+            templatePattern: /^(?:WAV|Wave|Waveform)/i,
+            formats: ["WAV", "Wave", "Waveform Audio"],
+            formatPattern: /^(?:WAV|Wave|Waveform(?:\s+Audio)?)$/i
+        }
+    };
+
+    function readOutputFormat(output) {
+        try { return String(output.getSettings(GetSettingsFormat.STRING).Format || ""); }
+        catch (_) { return ""; }
+    }
+
+    function applyOutputModuleFormat(output, spec) {
+        if (!output) throw new Error("Render Queue item has no output module.");
         var templates = output.templates || [];
-        var candidates = ["AVI", "Lossless"];
-        for (var c = 0; c < candidates.length; c++) {
+        for (var c = 0; c < spec.templates.length; c++) {
             for (var t = 0; t < templates.length; t++) {
-                if (templates[t] !== candidates[c]) continue;
+                if (templates[t] !== spec.templates[c]) continue;
                 try {
-                    output.applyTemplate(candidates[c]);
-                    fmt = String(output.getSettings(GetSettingsFormat.STRING).Format || "");
-                    if (/^(?:AVI|Video for Windows)$/i.test(fmt)) return true;
+                    output.applyTemplate(spec.templates[c]);
+                    if (spec.formatPattern.test(readOutputFormat(output))) return;
                 } catch (_) {}
             }
         }
-        var formatNames = ["AVI", "Video for Windows"];
-        for (var f = 0; f < formatNames.length; f++) {
+        if (spec.templatePattern) {
+            for (var i = 0; i < templates.length; i++) {
+                if (!spec.templatePattern.test(templates[i])) continue;
+                try {
+                    output.applyTemplate(templates[i]);
+                    if (spec.formatPattern.test(readOutputFormat(output))) return;
+                } catch (_) {}
+            }
+        }
+        for (var f = 0; f < spec.formats.length; f++) {
             try {
-                output.setSettings({ "Format": formatNames[f] });
-                fmt = String(output.getSettings(GetSettingsFormat.STRING).Format || "");
-                if (/^(?:AVI|Video for Windows)$/i.test(fmt)) return true;
+                output.setSettings({ "Format": spec.formats[f] });
+                if (spec.formatPattern.test(readOutputFormat(output))) return;
             } catch (_) {}
         }
-        return false;
+        throw new Error("After Effects could not apply output format '" + spec.label + "'.");
     }
 
-    function exportSelectedLayers() {
-        var comp = activeComp();
+    function safeExportName(raw, fallback) {
+        var cleaned = String(raw || "")
+            .replace(new RegExp('[<>:"/\\\\|?*\\x00-\\x1f]', "g"), "_")
+            .replace(/\s+/g, " ")
+            .replace(/^\s+|\s+$/g, "")
+            .replace(/[. ]+$/, "");
+        return cleaned || fallback;
+    }
+
+    function resolveOutputFile(folder, baseName, spec, usedNames) {
+        if (!spec.sequence) {
+            var candidate = new File(folder + "/" + baseName + spec.ext);
+            var suffix = 2;
+            while (usedNames[candidate.fsName.toLowerCase()] || candidate.exists) {
+                candidate = new File(folder + "/" + baseName + " (" + suffix + ")" + spec.ext);
+                suffix++;
+            }
+            usedNames[candidate.fsName.toLowerCase()] = true;
+            return candidate;
+        }
+        var seqDir = new Folder(folder + "/" + baseName);
+        var dirSuffix = 2;
+        while (usedNames[seqDir.fsName.toLowerCase()] || (seqDir.exists && seqDir.getFiles().length > 0)) {
+            seqDir = new Folder(folder + "/" + baseName + " (" + dirSuffix + ")");
+            dirSuffix++;
+        }
+        usedNames[seqDir.fsName.toLowerCase()] = true;
+        if (!seqDir.exists) seqDir.create();
+        return new File(seqDir.fsName + "/" + seqDir.name + "_[#####]" + spec.ext);
+    }
+
+    function exportRenderQueue(formatKey, encodedFolder) {
+        var spec = EXPORT_FORMATS[formatKey || "avi"];
+        if (!spec) throw new Error("Choose a valid Output Module format.");
+        var customFolder = encodedFolder ? decodeURIComponent(encodedFolder) : "";
+        if (customFolder) {
+            var chosenDir = new Folder(customFolder);
+            if (!chosenDir.exists) throw new Error("The selected Output To folder does not exist.");
+            customFolder = chosenDir.fsName;
+        }
         var queue = app.project.renderQueue;
         if (queue.rendering) throw new Error("Wait for the current Render Queue render to finish before queuing clips.");
-        var selected = comp.selectedLayers;
-        if (!selected.length) throw new Error("Select at least one layer to export.");
-        var step = comp.frameDuration;
-        var totalTicks = Math.max(1, Math.round(comp.duration / step));
-        var entries = [];
+
+        var jobs = [];
         var skipped = 0;
-        for (var i = 0; i < selected.length; i++) {
-            var layer = selected[i];
-            var rawStart = Math.max(0, Math.min(layer.inPoint, layer.outPoint));
-            var rawEnd = Math.min(comp.duration, Math.max(layer.inPoint, layer.outPoint));
-            var firstTick = Math.ceil(rawStart / step - 0.001);
-            var lastTick = Math.ceil(rawEnd / step - 0.001);
-            if (lastTick > totalTicks) lastTick = totalTicks;
-            if (lastTick <= firstTick) {
-                skipped++;
-                continue;
-            }
-            entries.push({
-                layer: layer,
-                start: firstTick * step,
-                duration: (lastTick - firstTick) * step
-            });
-        }
-        if (!entries.length) throw new Error("Selected layers have no visible range inside the composition.");
-        entries.sort(function (a, b) {
-            return Math.abs(a.start - b.start) > 0.00001 ? a.start - b.start : a.layer.index - b.layer.index;
-        });
-        var usedNames = {};
-        var added = 0;
-        var allAvi = true;
-        for (var j = 0; j < entries.length; j++) {
-            var entry = entries[j];
-            var item = queue.items.add(comp);
-            // Shrink duration at t=0 before shifting start so AE never clamps against prior Work Area duration.
-            item.timeSpanStart = 0;
-            item.timeSpanDuration = entry.duration;
-            item.timeSpanStart = entry.start;
-            item.timeSpanDuration = entry.duration;
-            try {
-                var output = item.outputModule(1);
-                var isAvi = applyAviOutputFormat(output);
-                if (!isAvi) allAvi = false;
-                if (output && output.file) {
-                    var orig = output.file;
-                    var dot = orig.name.lastIndexOf(".");
-                    var ext = isAvi ? ".avi" : (dot > 0 ? orig.name.slice(dot) : "");
-                    var safe = entry.layer.name.replace(new RegExp('[<>:"/\\\\|?*\\x00-\\x1f]', "g"), "_").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "") || ("Layer_" + entry.layer.index);
-                    var folder = orig.parent ? orig.parent.fsName : "";
-                    if (folder) {
-                        var candidate = new File(folder + "/" + safe + ext);
-                        var suffix = 2;
-                        while (usedNames[candidate.fsName.toLowerCase()] || candidate.exists) {
-                            candidate = new File(folder + "/" + safe + " (" + suffix + ")" + ext);
-                            suffix++;
-                        }
-                        usedNames[candidate.fsName.toLowerCase()] = true;
-                        output.file = candidate;
+        var active = app.project && app.project.activeItem;
+        if (active instanceof CompItem) {
+            var selected = active.selectedLayers;
+            if (!selected.length) {
+                jobs.push({ comp: active, name: active.name, workArea: true });
+            } else {
+                var step = active.frameDuration;
+                var totalTicks = Math.max(1, Math.round(active.duration / step));
+                var layerJobs = [];
+                for (var i = 0; i < selected.length; i++) {
+                    var layer = selected[i];
+                    var rawStart = Math.max(0, Math.min(layer.inPoint, layer.outPoint));
+                    var rawEnd = Math.min(active.duration, Math.max(layer.inPoint, layer.outPoint));
+                    var firstTick = Math.ceil(rawStart / step - 0.001);
+                    var lastTick = Math.ceil(rawEnd / step - 0.001);
+                    if (lastTick > totalTicks) lastTick = totalTicks;
+                    if (lastTick <= firstTick) {
+                        skipped++;
+                        continue;
                     }
+                    layerJobs.push({
+                        comp: active,
+                        layer: layer,
+                        name: layer.name,
+                        workArea: false,
+                        start: firstTick * step,
+                        duration: (lastTick - firstTick) * step
+                    });
                 }
-            } catch (_) { allAvi = false; }
-            added++;
+                if (!layerJobs.length) throw new Error("Selected layers have no visible range inside the composition.");
+                layerJobs.sort(function (a, b) {
+                    return Math.abs(a.start - b.start) > 0.00001 ? a.start - b.start : a.layer.index - b.layer.index;
+                });
+                jobs = layerJobs;
+            }
+        } else {
+            var projSel = app.project ? app.project.selection : [];
+            for (var s = 0; s < projSel.length; s++) {
+                if (projSel[s] instanceof CompItem) {
+                    jobs.push({ comp: projSel[s], name: projSel[s].name, workArea: true });
+                }
+            }
+            if (!jobs.length) throw new Error("Open a composition or select comps in the Project panel to export.");
+        }
+
+        var usedNames = {};
+        var created = [];
+        var missingDest = false;
+        try {
+            for (var j = 0; j < jobs.length; j++) {
+                var job = jobs[j];
+                var item = queue.items.add(job.comp);
+                created.push(item);
+                try { item.applyTemplate("Best Settings"); } catch (_) {}
+                if (!job.workArea) {
+                    // Shrink duration at t=0 before shifting start so AE never clamps against prior Work Area duration.
+                    item.timeSpanStart = 0;
+                    item.timeSpanDuration = job.duration;
+                    item.timeSpanStart = job.start;
+                    item.timeSpanDuration = job.duration;
+                }
+                var output = item.outputModule(1);
+                applyOutputModuleFormat(output, spec);
+                var defaultParent = (output.file && output.file.parent) ? output.file.parent.fsName : "";
+                var projectFolder = (app.project.file && app.project.file.parent) ? app.project.file.parent.fsName : "";
+                var folder = customFolder || projectFolder || defaultParent;
+                if (folder) {
+                    var safeName = safeExportName(job.name, "Clip_" + (j + 1));
+                    output.file = resolveOutputFile(folder, safeName, spec, usedNames);
+                } else {
+                    missingDest = true;
+                }
+            }
+        } catch (error) {
+            for (var r = created.length - 1; r >= 0; r--) {
+                try { created[r].remove(); } catch (_) {}
+            }
+            throw error;
         }
         try { if (typeof queue.showWindow === "function") queue.showWindow(true); } catch (_) {}
-        return "Queued " + added + (added === 1 ? " clip" : " clips") + (allAvi ? " (AVI)" : "") +
-            " at " + comp.width + "x" + comp.height +
-            (skipped ? " (skipped " + skipped + " outside comp)." : " in the Render Queue.");
+        var scopeLabel = jobs.length === 1 && jobs[0].workArea ? "work area" : (jobs.length === 1 ? "clip" : "clips");
+        return "Queued " + jobs.length + " " + scopeLabel + " (" + spec.label + ")" +
+            (skipped ? " (skipped " + skipped + " outside comp)" : "") +
+            (missingDest ? ". Set Output To in Render Queue." : ".");
     }
 
     function sequenceLayers() {
@@ -1047,8 +1183,9 @@ var FourthWall = (function () {
     }
 
     function splitSceneNative() {
-        var selected = activeComp().selectedLayers;
-        if (!selected.length) throw new Error("Select a video layer to split at scene edits.");
+        var comp = activeComp();
+        var selected = comp.selectedLayers;
+        if (!selected.length) throw new Error("Select a video layer to run Scene Edit Detection.");
         var valid = false;
         for (var i = 0; i < selected.length; i++) {
             var layer = selected[i];
@@ -1057,56 +1194,13 @@ var FourthWall = (function () {
                 break;
             }
         }
-        if (!valid) throw new Error("Select an unlocked video layer to split at scene edits.");
+        if (!valid) throw new Error("Select an unlocked video or precomp layer for Scene Edit Detection.");
         var command = app.findMenuCommandId("Scene Edit Detection...") ||
             app.findMenuCommandId("Scene Edit Detection\u2026");
         if (!command) throw new Error("After Effects could not locate Scene Edit Detection.");
+        try { comp.openInViewer(); } catch (_) {}
         app.executeCommand(command);
         return "Opened Scene Edit Detection.";
-    }
-
-    function splitSceneAtCuts(token, cuts) {
-        var clip = checkedClip(token);
-        var layer = clip.layer;
-        if (layer.locked) throw new Error("Unlock the layer before splitting scenes.");
-        var step = clip.comp.frameDuration;
-        var firstTick = Math.ceil(clip.start / step - 0.00001);
-        var lastTick = Math.ceil(clip.end / step - 0.00001);
-        if (lastTick - firstTick < 2) throw new Error("The trimmed clip is too short to split.");
-        var splitTicks = [];
-        var prevTick = firstTick;
-        for (var i = 0; i < cuts.length; i++) {
-            var frame = cuts[i];
-            if (frame <= 0 || frame >= clip.count || frame !== Math.floor(frame)) continue;
-            var compTime = layer.startTime + (clip.first + frame) / clip.fps;
-            var tick = Math.ceil(compTime / step - 0.00001);
-            if (tick > prevTick && tick < lastTick) {
-                splitTicks.push(tick);
-                prevTick = tick;
-            }
-        }
-        if (!splitTicks.length) return "No scene cuts detected in this clip.";
-        var boundaries = [firstTick].concat(splitTicks).concat([lastTick]);
-        var segments = boundaries.length - 1;
-        return undo("Split Scene", function () {
-            var pieces = [layer];
-            var prev = layer;
-            try {
-                for (var s = 1; s < segments; s++) {
-                    var copy = prev.duplicate();
-                    copy.moveBefore(prev);
-                    setLayerSpan(copy, boundaries[s] * step, boundaries[s + 1] * step);
-                    pieces.push(copy);
-                    prev = copy;
-                }
-                setLayerSpan(layer, boundaries[0] * step, boundaries[1] * step);
-            } catch (error) {
-                for (var r = pieces.length - 1; r >= 1; r--) pieces[r].remove();
-                throw error;
-            }
-            for (var p = 0; p < pieces.length; p++) pieces[p].selected = true;
-            return "Split into " + segments + " scene clips.";
-        });
     }
 
     function enableFrameBlending() {
@@ -1179,7 +1273,12 @@ var FourthWall = (function () {
             case "markDetectedFrames": result = markDetectedFrames(args[0], args[1]); break;
             case "regroupFrames": result = regroupFrames(); break;
             case "clearDiskCache": result = clearDiskCache(); break;
-            case "exportSelectedLayers": result = exportSelectedLayers(); break;
+            case "exportRenderQueue": result = exportRenderQueue(args[0], args[1]); break;
+            case "chooseExportFolder":
+                var directory = new Folder(decodeURIComponent(args[0]));
+                var chosen = directory.exists ? directory.selectDlg("Select Output To folder") : Folder.selectDialog("Select Output To folder");
+                result = chosen ? encodeURIComponent(chosen.fsName) : "";
+                break;
             case "newComp": result = openCompDialog(false); break;
             case "compSettings": result = openCompDialog(true); break;
             case "sequenceLayers": result = sequenceLayers(); break;
@@ -1188,7 +1287,6 @@ var FourthWall = (function () {
             case "addTracking": result = addTracking(); break;
             case "setOverlay": result = setOverlay(); break;
             case "audioKeyframes": result = audioKeyframes(); break;
-            case "splitSceneAtCuts": result = splitSceneAtCuts(args[0], args[1]); break;
             case "splitSceneNative": result = splitSceneNative(); break;
             case "enableFrameBlending": result = enableFrameBlending(); break;
             case "enableMotionBlur": result = enableMotionBlur(); break;

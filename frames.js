@@ -4,8 +4,16 @@
   const storageKey = "fourthwall.interpolation.v1";
   const cancelDetect = byId("cancel-detect");
   const tolerance = byId("repeat-tolerance");
+  const exportFormat = byId("export-format");
+  const exportFolderPath = byId("export-folder-path");
+  const exportFolderReset = byId("export-folder-reset");
+  const validFormats = ["avi", "h264", "jpeg", "png", "quicktime", "mp3", "wav"];
   let settings = {};
   try { settings = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch (_) {}
+
+  function saveSettings() {
+    try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch (_) {}
+  }
 
   function createProgressBar(cardId, labelId, statsId, trackId, fillId, unit) {
     const card = byId(cardId);
@@ -73,11 +81,51 @@
 
   try { if (cepBridge && window.cep_node) installed = getEngine().installedTools(extensionFolder()); } catch (_) {}
   const ffmpeg = () => settings.executable || installed.ffmpeg || "ffmpeg";
-  if (["0", "0.75", "2"].includes(settings.repeatTolerance)) tolerance.value = settings.repeatTolerance;
 
+  if (["0", "0.75", "2"].includes(settings.repeatTolerance)) tolerance.value = settings.repeatTolerance;
   tolerance.addEventListener("change", () => {
     settings.repeatTolerance = tolerance.value;
-    try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch (_) {}
+    saveSettings();
+  });
+
+  if (validFormats.includes(settings.exportFormat)) exportFormat.value = settings.exportFormat;
+  exportFormat.addEventListener("change", () => {
+    settings.exportFormat = exportFormat.value;
+    saveSettings();
+  });
+
+  function renderExportFolder() {
+    const folder = typeof settings.exportFolder === "string" ? settings.exportFolder : "";
+    exportFolderPath.textContent = folder || "Project / AE default";
+    exportFolderPath.title = folder || "Saves next to the After Effects project or uses AE's default Output To location";
+    exportFolderReset.disabled = !folder;
+  }
+  renderExportFolder();
+
+  async function chooseFolder(current) {
+    const fs = window.cep && window.cep.fs;
+    if (fs && typeof fs.showOpenDialogEx === "function") {
+      const result = fs.showOpenDialogEx(false, true, "Select Render Queue output folder", current, [], "", "");
+      if (!result || result.err !== 0) throw new Error("After Effects could not open the folder picker.");
+      return Array.isArray(result.data) ? result.data[0] || "" : result.data || "";
+    }
+    return decodeURIComponent(await host("chooseExportFolder", [encodeURIComponent(current || "")]));
+  }
+
+  bind("export-folder", async () => {
+    const chosen = await chooseFolder(settings.exportFolder || "");
+    if (!chosen) return "Output folder kept.";
+    settings.exportFolder = chosen;
+    saveSettings();
+    renderExportFolder();
+    return "Saved Output To folder.";
+  });
+
+  bind("export-folder-reset", () => {
+    delete settings.exportFolder;
+    saveSettings();
+    renderExportFolder();
+    return "Reset Output To to Project / AE default.";
   });
 
   async function readClip() {
@@ -135,33 +183,6 @@
 
   bind("precompose-layers", () => host("precomposeLayers"));
   bind("regroup-frames", () => host("regroupFrames"));
-  bind("split-scene", async () => {
-    let clip;
-    try {
-      clip = await readClip();
-    } catch (error) {
-      if (/Time Remap|original speed|proxies|original frame rate/i.test(error.message)) {
-        return host("splitSceneNative");
-      }
-      throw error;
-    }
-    if (clip.count < 2) throw new Error("Select a video clip with at least two frames.");
-    const job = getEngine().createJob();
-    activeScanJob = job;
-    try {
-      let lastDraw = 0;
-      const cuts = await getEngine().detectCutsForSplit(ffmpeg(), clip, done => {
-        const now = Date.now();
-        if (done < clip.count && now - lastDraw < 60) return;
-        lastDraw = now;
-        const pct = Math.min(100, Math.round((done / clip.count) * 100));
-        report("Scanning scene cuts… " + pct + "% (" + done + "/" + clip.count + ")", "working");
-      }, job, msg => report(msg, "working"));
-      verifySource(clip);
-      if (!cuts.length) return "No scene cuts detected in this clip.";
-      return host("splitSceneAtCuts", [clip.token, cuts]);
-    } finally {
-      if (activeScanJob === job) activeScanJob = null;
-    }
-  }, "scan");
+  bind("split-scene", () => host("splitSceneNative"));
+  bind("export-layers", () => host("exportRenderQueue", [exportFormat.value, encodeURIComponent(settings.exportFolder || "")]));
 })();

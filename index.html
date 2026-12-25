@@ -14,6 +14,7 @@
       <button role="tab" id="tab-layers" aria-controls="layers" aria-selected="true" data-view="layers" tabindex="0">Layers</button>
       <button role="tab" id="tab-curves" aria-controls="curves" aria-selected="false" data-view="curves" tabindex="-1">Flow</button>
       <button role="tab" id="tab-presets" aria-controls="presets" aria-selected="false" data-view="presets" tabindex="-1">Presets</button>
+      <button role="tab" id="tab-export" aria-controls="export" aria-selected="false" data-view="export" tabindex="-1">Export</button>
     </nav>
   </header>
   <main>
@@ -26,7 +27,6 @@
           <button data-layer="solid">Solid</button>
           <button data-layer="camera">Camera</button>
           <button data-layer="text">Text</button>
-          <button id="export-layers" title="Add selected layers to the Render Queue at each layer's length">Export</button>
         </div>
         <label class="check"><input id="parent-layers" type="checkbox"> Parent selected layers to new layer</label>
       </div>
@@ -41,7 +41,7 @@
         <button id="add-tracking" title="Add a Tracking animator to selected text layers">Tracking</button>
         <button id="set-overlay" title="Set selected layers' blending mode to Overlay">Overlay</button>
         <button id="audio-keyframes" title="Convert selected layer audio to keyframes">Audio Keys</button>
-        <button id="split-scene" title="Detect scene cuts and split selected layer">Split Scene</button>
+        <button id="split-scene" title="Open After Effects Scene Edit Detection on selected layer">Split Scene</button>
         <button id="frame-blending" title="Enable Pixel Motion frame blending on selected layers">Frame Blend</button>
         <button id="motion-blur" title="Enable motion blur on selected layers">Motion Blur</button>
       </div>
@@ -64,33 +64,6 @@
         </div>
       </div>
       <div class="divider"></div>
-      <div class="tool-card">
-        <h2>Remove dead frames</h2>
-        <div class="cleanup-actions">
-          <button id="detect-frames">Detect</button>
-          <button id="regroup-frames">Regroup</button>
-          <button id="precompose-layers">Precompose</button>
-        </div>
-        <div id="detect-progress" class="progress-card compact-progress" hidden>
-          <div class="progress-head">
-            <span class="progress-label" id="detect-progress-label">Detecting…</span>
-            <span class="progress-stats" id="detect-progress-stats"></span>
-          </div>
-          <div class="progress-row">
-            <div class="progress-track indeterminate" id="detect-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Detection progress">
-              <div class="progress-fill" id="detect-progress-fill"></div>
-            </div>
-            <button id="cancel-detect">Cancel</button>
-          </div>
-        </div>
-        <label class="row" for="repeat-tolerance">Dead-frame sensitivity
-          <select id="repeat-tolerance">
-            <option value="0">Exact duplicates</option>
-            <option value="0.75" selected>Near duplicates</option>
-            <option value="2">High</option>
-          </select>
-        </label>
-      </div>
       <button class="primary full" id="clear-disk-cache">Clear disk cache</button>
     </section>
     <section id="curves" role="tabpanel" aria-labelledby="tab-curves" hidden>
@@ -130,9 +103,62 @@
       <p id="preset-mode">Keep existing effects and text animators.</p>
       <div id="preset-list"></div>
     </section>
+    <section id="export" role="tabpanel" aria-labelledby="tab-export" hidden>
+      <div class="tool-card">
+        <h2>Remove dead frames</h2>
+        <div class="cleanup-actions">
+          <button id="detect-frames">Detect</button>
+          <button id="regroup-frames">Regroup</button>
+          <button id="precompose-layers">Precompose</button>
+        </div>
+        <div id="detect-progress" class="progress-card compact-progress" hidden>
+          <div class="progress-head">
+            <span class="progress-label" id="detect-progress-label">Detecting…</span>
+            <span class="progress-stats" id="detect-progress-stats"></span>
+          </div>
+          <div class="progress-row">
+            <div class="progress-track indeterminate" id="detect-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Detection progress">
+              <div class="progress-fill" id="detect-progress-fill"></div>
+            </div>
+            <button id="cancel-detect">Cancel</button>
+          </div>
+        </div>
+        <label class="row" for="repeat-tolerance">Dead-frame sensitivity
+          <select id="repeat-tolerance">
+            <option value="0">Exact duplicates</option>
+            <option value="0.75" selected>Near duplicates</option>
+            <option value="2">High</option>
+          </select>
+        </label>
+      </div>
+      <div class="tool-card">
+        <h2>Render Queue export</h2>
+        <label class="row" for="export-format">Output module
+          <select id="export-format">
+            <option value="avi" selected>AVI (Lossless)</option>
+            <option value="h264">H.264</option>
+            <option value="jpeg">JPEG Sequence</option>
+            <option value="png">PNG Sequence</option>
+            <option value="quicktime">QuickTime</option>
+            <option value="mp3">MP3</option>
+            <option value="wav">WAV</option>
+          </select>
+        </label>
+        <div class="export-dest">
+          <span class="export-dest-label">Output to</span>
+          <p class="export-path" id="export-folder-path">Project / AE default</p>
+          <div class="grid">
+            <button id="export-folder">Choose folder</button>
+            <button id="export-folder-reset" disabled>Default</button>
+          </div>
+        </div>
+        <button class="primary full" id="export-layers" title="Queue selected clips/precomps at clip length, or the work area if none selected">Export</button>
+        <p class="export-hint">Queues selected clips or precomps at clip length, or the whole work area when nothing is selected.</p>
+      </div>
+    </section>
   </main>
   <footer id="status" role="status" aria-live="polite" data-state="idle">
-    <span id="status-text">Starting FourthWall 0.16.4…</span>
+    <span id="status-text">Starting FourthWall 0.17.0…</span>
   </footer>
   <script src="./panel.js"></script>
   <script src="./frame-engine.js"></script>

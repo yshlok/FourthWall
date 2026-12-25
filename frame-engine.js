@@ -269,46 +269,8 @@ function createFrameEngine(node) {
     return { kept, total };
   }
 
-  function isSceneCut(current, previous, width, height) {
-    const pixels = width * height;
-    const bytes = pixels * 3;
-    const histA = new Uint32Array(64);
-    const histB = new Uint32Array(64);
-    let sum = 0;
-    let changed = 0;
-    for (let p = 0; p < bytes; p += 3) {
-      const r1 = current[p], g1 = current[p + 1], b1 = current[p + 2];
-      const r2 = previous[p], g2 = previous[p + 1], b2 = previous[p + 2];
-      const diff = Math.abs(r1 - r2) + Math.abs(g1 - g2) + Math.abs(b1 - b2);
-      sum += diff;
-      if (diff > 75) changed++;
-      histA[((r1 >> 6) << 4) | ((g1 >> 6) << 2) | (b1 >> 6)]++;
-      histB[((r2 >> 6) << 4) | ((g2 >> 6) << 2) | (b2 >> 6)]++;
-    }
-    let histL1 = 0;
-    for (let b = 0; b < 64; b++) histL1 += Math.abs(histA[b] - histB[b]);
-    const mad = sum / bytes;
-    const changedRatio = changed / pixels;
-    const histDiff = histL1 / (2 * pixels);
-    return (mad >= 62 && changedRatio >= 0.82 && histDiff >= 0.36) ||
-      (mad >= 90 && changedRatio >= 0.90);
-  }
-
-  async function detectCutsForSplit(command, clip, progress, runner = defaultRunner, onSeek) {
-    if (clip.count < 2) return [];
-    const seek = await resolveSeek(command, clip, runner, onSeek);
-    const width = 128;
-    const height = 72;
-    const cuts = [];
-    await streamRawFrames(command, clip, seek, width, height, "fast_bilinear", (index, current, previous) => {
-      if (index > 0 && isSceneCut(current, previous, width, height)) cuts.push(index);
-      return true;
-    }, progress, runner);
-    return cuts;
-  }
-
   return {
-    detect, detectCutsForSplit, installedTools,
+    detect, installedTools,
     createJob: createRunner,
     signature(file) {
       const stat = fs.statSync(file);

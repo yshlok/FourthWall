@@ -23,7 +23,7 @@ header { padding: 12px 12px 0; background: #202020; border-bottom: 1px solid var
 h1 { margin: 0 0 10px; font-size: 19px; font-weight: 600; }
 h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .tabs, .grid, .coordinates { display: grid; gap: 5px; }
-.tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .coordinates { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
 .compact-actions { display: grid; grid-auto-flow: column; gap: 4px; }
 .tabs button { background: transparent; border-color: transparent; color: var(--muted); margin-bottom: 5px; padding-left: 2px; padding-right: 2px; }
@@ -126,6 +126,10 @@ footer[data-state="error"] { color: #ffc0ba; }
 .cleanup-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .cleanup-actions button { padding-left: 2px; padding-right: 2px; }
 .tool-card p { font-size: 12px; }
+.export-dest { display: grid; gap: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+.export-dest-label { font-size: 12px; color: var(--text); }
+.export-path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.export-hint { font-size: 12px; color: var(--muted); }
 .progress-card {
   display: grid;
   gap: 6px;
