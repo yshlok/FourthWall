@@ -1,18 +1,21 @@
 "use strict";
 
 (() => {
+  const { byId, cepBridge, extensionFolder, host, bind, report, readJson, writeJson } = window.FourthWallApp;
   const storageKey = "fourthwall.interpolation.v1";
   const cancelDetect = byId("cancel-detect");
   const tolerance = byId("repeat-tolerance");
   const exportFormat = byId("export-format");
   const exportFolderPath = byId("export-folder-path");
   const exportFolderReset = byId("export-folder-reset");
+  const exportRenderNow = byId("export-render-now");
   const validFormats = ["avi", "h264", "jpeg", "png", "quicktime", "mp3", "wav"];
-  let settings = {};
-  try { settings = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch (_) {}
+  const validTolerances = ["0", "0.5", "0.75", "2"];
+  let settings = readJson(storageKey, {});
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) settings = {};
 
   function saveSettings() {
-    try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch (_) {}
+    try { writeJson(storageKey, settings); } catch (_) {}
   }
 
   function createProgressBar(cardId, labelId, statsId, trackId, fillId, unit) {
@@ -82,7 +85,7 @@
   try { if (cepBridge && window.cep_node) installed = getEngine().installedTools(extensionFolder()); } catch (_) {}
   const ffmpeg = () => settings.executable || installed.ffmpeg || "ffmpeg";
 
-  if (["0", "0.75", "2"].includes(settings.repeatTolerance)) tolerance.value = settings.repeatTolerance;
+  if (validTolerances.includes(settings.repeatTolerance)) tolerance.value = settings.repeatTolerance;
   tolerance.addEventListener("change", () => {
     settings.repeatTolerance = tolerance.value;
     saveSettings();
@@ -91,6 +94,12 @@
   if (validFormats.includes(settings.exportFormat)) exportFormat.value = settings.exportFormat;
   exportFormat.addEventListener("change", () => {
     settings.exportFormat = exportFormat.value;
+    saveSettings();
+  });
+
+  exportRenderNow.checked = Boolean(settings.exportRenderNow);
+  exportRenderNow.addEventListener("change", () => {
+    settings.exportRenderNow = exportRenderNow.checked;
     saveSettings();
   });
 
@@ -136,7 +145,9 @@
       path: decodeURIComponent(parts[0]),
       first: Number(parts[3]),
       count: Number(parts[4]),
-      fps: Number(parts[5])
+      fps: Number(parts[5]),
+      width: Number(parts[12]) || 640,
+      height: Number(parts[13]) || 360
     };
     clip.signature = getEngine().signature(clip.path);
     return clip;
@@ -164,7 +175,7 @@
     try {
       const result = await withProgress(detectBar, cancelDetect, () => getEngine().detect(ffmpeg(), clip, Number(tolerance.value),
         count => detectBar.update(count, clip.count), job, msg => detectBar.setIndeterminate(msg)),
-        exact ? "Scanning exact frames…" : "Detecting dead frames…");
+        exact ? "Scanning exact frames…" : "Analyzing frame motion…");
       verifySource(clip);
       if (result.total !== clip.count) throw new Error("Decoded frames differ from the After Effects trim. Try constant-frame-rate footage.");
       const message = await host("markDetectedFrames", [clip.token, result.kept]);
@@ -184,5 +195,9 @@
   bind("precompose-layers", () => host("precomposeLayers"));
   bind("regroup-frames", () => host("regroupFrames"));
   bind("split-scene", () => host("splitSceneNative"));
-  bind("export-layers", () => host("exportRenderQueue", [exportFormat.value, encodeURIComponent(settings.exportFolder || "")]));
+  bind("export-layers", () => host("exportRenderQueue", [
+    exportFormat.value,
+    encodeURIComponent(settings.exportFolder || ""),
+    exportRenderNow.checked
+  ]));
 })();

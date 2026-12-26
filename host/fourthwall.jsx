@@ -527,7 +527,8 @@ var FourthWall = (function () {
             end: end,
             token: [
                 encodeURIComponent(source.file.fsName), comp.id, layer.id, first, count, fps,
-                start, end, layer.startTime, source.id, comp.frameDuration, source.frameRate
+                start, end, layer.startTime, source.id, comp.frameDuration, source.frameRate,
+                source.width, source.height
             ].join("|")
         };
     }
@@ -791,7 +792,7 @@ var FourthWall = (function () {
         return new File(seqDir.fsName + "/" + seqDir.name + "_[#####]" + spec.ext);
     }
 
-    function exportRenderQueue(formatKey, encodedFolder) {
+    function exportRenderQueue(formatKey, encodedFolder, renderNow) {
         var spec = EXPORT_FORMATS[formatKey || "avi"];
         if (!spec) throw new Error("Choose a valid Output Module format.");
         var customFolder = encodedFolder ? decodeURIComponent(encodedFolder) : "";
@@ -885,6 +886,10 @@ var FourthWall = (function () {
             throw error;
         }
         try { if (typeof queue.showWindow === "function") queue.showWindow(true); } catch (_) {}
+        if (renderNow && !missingDest) {
+            queue.render();
+            return "Rendered " + jobs.length + (jobs.length === 1 ? " item" : " items") + " (" + spec.label + ").";
+        }
         var scopeLabel = jobs.length === 1 && jobs[0].workArea ? "work area" : (jobs.length === 1 ? "clip" : "clips");
         return "Queued " + jobs.length + " " + scopeLabel + " (" + spec.label + ")" +
             (skipped ? " (skipped " + skipped + " outside comp)" : "") +
@@ -1273,7 +1278,7 @@ var FourthWall = (function () {
             case "markDetectedFrames": result = markDetectedFrames(args[0], args[1]); break;
             case "regroupFrames": result = regroupFrames(); break;
             case "clearDiskCache": result = clearDiskCache(); break;
-            case "exportRenderQueue": result = exportRenderQueue(args[0], args[1]); break;
+            case "exportRenderQueue": result = exportRenderQueue(args[0], args[1], args[2]); break;
             case "chooseExportFolder":
                 var directory = new Folder(decodeURIComponent(args[0]));
                 var chosen = directory.exists ? directory.selectDlg("Select Output To folder") : Folder.selectDialog("Select Output To folder");

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.fourthwall.ae" ExtensionBundleName="FourthWall" ExtensionBundleVersion="0.17.0">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.fourthwall.ae" ExtensionBundleName="FourthWall" ExtensionBundleVersion="0.18.0">
   <ExtensionList>
-    <Extension Id="com.fourthwall.ae.panel" Version="0.17.0"/>
+    <Extension Id="com.fourthwall.ae.panel" Version="0.18.0"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList><Host Name="AEFT" Version="[17.0,99.9]"/></HostList>

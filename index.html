@@ -125,9 +125,10 @@
         </div>
         <label class="row" for="repeat-tolerance">Dead-frame sensitivity
           <select id="repeat-tolerance">
-            <option value="0">Exact duplicates</option>
-            <option value="0.75" selected>Near duplicates</option>
-            <option value="2">High</option>
+            <option value="0">Exact (Lossless)</option>
+            <option value="0.5">Fine (Low noise)</option>
+            <option value="0.75" selected>Balanced (Recommended)</option>
+            <option value="2">Aggressive (Noisy / YT)</option>
           </select>
         </label>
       </div>
@@ -152,13 +153,14 @@
             <button id="export-folder-reset" disabled>Default</button>
           </div>
         </div>
+        <label class="check"><input id="export-render-now" type="checkbox"> Start render immediately</label>
         <button class="primary full" id="export-layers" title="Queue selected clips/precomps at clip length, or the work area if none selected">Export</button>
         <p class="export-hint">Queues selected clips or precomps at clip length, or the whole work area when nothing is selected.</p>
       </div>
     </section>
   </main>
   <footer id="status" role="status" aria-live="polite" data-state="idle">
-    <span id="status-text">Starting FourthWall 0.17.0…</span>
+    <span id="status-text">Starting FourthWall 0.18.0…</span>
   </footer>
   <script src="./panel.js"></script>
   <script src="./frame-engine.js"></script>

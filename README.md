@@ -1,6 +1,6 @@
 # FourthWall
 
-**FourthWall** is an Adobe After Effects CEP extension (`v0.17.0`) built for fast timeline editing, keyframe graph shaping, preset shortcuts, FFmpeg duplicate-frame detection, and native Render Queue exporting.
+**FourthWall** is an Adobe After Effects CEP extension (`v0.18.0`) built for fast timeline editing, keyframe graph shaping, preset shortcuts, adaptive FFmpeg duplicate-frame detection, and native Render Queue exporting.
 
 > **Compatibility:** Adobe After Effects `17.0` (`2020`) and newer (`AEFT [17.0,99.9]`, CSXS 9+).
 
@@ -34,7 +34,7 @@
 
 ### 4. Export
 - **Remove Dead Frames:**
-  - **Detect:** Scans selected video footage with FFmpeg (`Exact duplicates`, `Near duplicates`, or `High` sensitivity) and places Time Remapping keyframes on unique frames — with fast PTS packet seeking for short trims inside long videos.
+  - **Detect:** Adaptive YUV420p streaming analysis (`Exact`, `Fine`, `Balanced`, or `Aggressive` sensitivity) that filters out encoder grain and B-frame flicker to keep only genuinely moving frames, with fast PTS packet seeking on long videos.
   - **Regroup:** Packs detected Time Remap keyframes cleanly onto consecutive composition frames.
   - **Precompose:** Precomposes selected layers cleanly.
 - **Render Queue Export:**

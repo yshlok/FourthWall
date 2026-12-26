@@ -157,43 +157,6 @@ function createFrameEngine(node) {
     return { seekSec: relSec.toFixed(6) };
   }
 
-  /** Stream decoded rawvideo RGB24 frames of fixed dimensions and invoke onFrame(index, current, previous). */
-  async function streamRawFrames(command, clip, seek, width, height, scaleFlags, onFrame, onProgress, runner) {
-    const bytes = width * height * 3;
-    let current = Buffer.alloc(bytes);
-    let previous = Buffer.alloc(bytes);
-    let offset = 0;
-    let index = 0;
-    let lastReported = -1;
-    const filter = trimFrames(clip, seek) + ",scale=" + width + ":" + height + ":flags=" + scaleFlags + ",format=rgb24";
-    await run(command, inputArgs(clip, seek).concat([
-      "-vf", filter, "-c:v", "rawvideo", "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"
-    ]), chunk => {
-      let start = 0;
-      while (start < chunk.length) {
-        const length = Math.min(bytes - offset, chunk.length - start);
-        chunk.copy(current, offset, start, start + length);
-        start += length;
-        offset += length;
-        if (offset !== bytes) continue;
-        const keepRef = onFrame(index, current, previous);
-        if (keepRef) {
-          const swap = previous;
-          previous = current;
-          current = swap;
-        }
-        index++;
-        offset = 0;
-      }
-      if (onProgress && index !== lastReported) {
-        lastReported = index;
-        onProgress(index);
-      }
-    }, null, "FFmpeg", undefined, runner);
-    if (!index || offset) throw new Error("FFmpeg did not return a complete video frame.");
-    return index;
-  }
-
   /** SHA-256 framehash check for exact duplicate detection on constant-frame-rate footage. */
   async function detectExact(command, clip, progress, runner = defaultRunner, onSeek) {
     const seek = await resolveSeek(command, clip, runner, onSeek);
@@ -231,42 +194,197 @@ function createFrameEngine(node) {
     return { kept, total };
   }
 
-  function hasLocalChange(current, reference, width, height, tolerance) {
-    const tile = 8;
-    const stride = width * 3;
-    const tileBytes = tile * 3;
-    const limit = tolerance * tile * tile * 3;
-    for (let y = 0; y < height; y += tile) {
-      for (let x = 0; x < width; x += tile) {
-        let difference = 0;
-        const base = y * stride + x * 3;
-        for (let row = 0; row < tile; row++) {
-          const start = base + row * stride;
-          const end = start + tileBytes;
-          for (let i = start; i < end; i++) {
-            difference += Math.abs(current[i] - reference[i]);
-          }
-          if (difference > limit) return true;
-        }
-      }
-    }
-    return false;
+  /** Choose analysis dimensions preserving aspect ratio as exact multiples of 8 (max 640px longest side). */
+  function analysisSize(clip) {
+    const srcW = clip.width > 0 ? clip.width : 640;
+    const srcH = clip.height > 0 ? clip.height : 360;
+    const scale = Math.min(1, 640 / Math.max(srcW, srcH));
+    return {
+      width: Math.max(16, Math.round((srcW * scale) / 8) * 8),
+      height: Math.max(16, Math.round((srcH * scale) / 8) * 8)
+    };
   }
 
+  /** Compare two smoothed YUV420p frames using noise-canceling 8x8 signed Luma block shifts, global fade, and 4x4 Chroma shifts. */
+  function measureYuvPair(cur, ref, width, height) {
+    const yBytes = width * height;
+    const cw = width >> 1;
+    const ch = height >> 1;
+    const bw = width >> 3;
+    const bh = height >> 3;
+    let maxSigned = 0;
+    let maxCombined = 0;
+    let activeLo = 0;
+    let activeHi = 0;
+    let sumSignedAll = 0;
+    let sumGlobalSigned = 0;
+
+    for (let by = 0; by < bh; by++) {
+      for (let bx = 0; bx < bw; bx++) {
+        let absSum = 0;
+        let signedSum = 0;
+        const base = by * 8 * width + bx * 8;
+        for (let r = 0; r < 8; r++) {
+          const idx = base + r * width;
+          for (let c = 0; c < 8; c++) {
+            const d = cur[idx + c] - ref[idx + c];
+            signedSum += d;
+            absSum += d < 0 ? -d : d;
+          }
+        }
+        sumGlobalSigned += signedSum;
+        const sad = absSum / 64;
+        const sgn = (signedSum < 0 ? -signedSum : signedSum) / 64;
+        sumSignedAll += sgn;
+        const comb = sgn * 0.75 + sad * 0.25;
+        if (sgn > maxSigned) maxSigned = sgn;
+        if (comb > maxCombined) maxCombined = comb;
+        if (sad > 4.0 && sgn > 2.2) activeLo++;
+        if (sad > 8.5 && sgn > 5.0) activeHi++;
+      }
+    }
+
+    let maxChroma = 0;
+    const uStart = yBytes;
+    const vStart = yBytes + cw * ch;
+    for (let by = 0; by + 4 <= ch; by += 4) {
+      for (let bx = 0; bx + 4 <= cw; bx += 4) {
+        let su = 0;
+        let sv = 0;
+        const base = by * cw + bx;
+        for (let r = 0; r < 4; r++) {
+          const row = base + r * cw;
+          for (let c = 0; c < 4; c++) {
+            su += cur[uStart + row + c] - ref[uStart + row + c];
+            sv += cur[vStart + row + c] - ref[vStart + row + c];
+          }
+        }
+        const chDiff = ((su < 0 ? -su : su) + (sv < 0 ? -sv : sv)) / 16;
+        if (chDiff > maxChroma) maxChroma = chDiff;
+      }
+    }
+
+    return {
+      maxSigned,
+      maxCombined,
+      activeLo,
+      activeHi,
+      frameLumaShift: (sumGlobalSigned < 0 ? -sumGlobalSigned : sumGlobalSigned) / yBytes,
+      meanBlockSigned: sumSignedAll / (bw * bh),
+      maxChroma
+    };
+  }
+
+  function sensitivityMultiplier(tolerance) {
+    if (tolerance <= 0.5) return 0.72;
+    if (tolerance >= 2) return 1.45;
+    return 1.15;
+  }
+
+  function hasMotion(metrics, estNoise, mult) {
+    return (metrics.maxCombined > estNoise * 1.55 * mult &&
+            (metrics.activeLo >= 2 || metrics.maxSigned > estNoise * 1.85 * mult)) ||
+      (metrics.activeHi >= 1 && metrics.maxSigned > 4.5 * mult) ||
+      (metrics.meanBlockSigned > 1.35 * mult && metrics.activeLo >= 10) ||
+      (metrics.frameLumaShift > 0.85 * mult) ||
+      (metrics.maxChroma > 5.0 * mult);
+  }
+
+  /**
+   * Adaptive streaming YUV420p duplicate detector:
+   * Buffers up to 48 frames once to calibrate the clip's compression noise floor from genuinely quiet
+   * transitions, then streams remaining frames in O(1) memory with online quiet-floor refinement.
+   */
   async function detect(command, clip, tolerance, progress, runner = defaultRunner, onSeek) {
     if (tolerance === 0) return detectExact(command, clip, progress, runner, onSeek);
     const seek = await resolveSeek(command, clip, runner, onSeek);
-    const width = 256;
-    const height = 144;
+    const { width, height } = analysisSize(clip);
+    const frameBytes = Math.round(width * height * 1.5);
+    const mult = sensitivityMultiplier(tolerance);
+    const calLimit = 48;
+
+    let incoming = Buffer.alloc(frameBytes);
+    let prev = Buffer.alloc(frameBytes);
+    let ref = Buffer.alloc(frameBytes);
+    const calFrames = [];
+    const calConsec = [];
     const kept = [];
-    const total = await streamRawFrames(command, clip, seek, width, height, "area", (index, current, reference) => {
-      if (!index || hasLocalChange(current, reference, width, height, tolerance)) {
-        kept.push(index);
-        return true;
+    let estNoise = 1.6;
+    let calibrated = false;
+    let offset = 0;
+    let index = 0;
+    let lastReported = -1;
+
+    function flushCalibration() {
+      calibrated = true;
+      for (let i = 1; i < calFrames.length; i++) {
+        calConsec.push(measureYuvPair(calFrames[i], calFrames[i - 1], width, height));
       }
-      return false;
-    }, progress, runner);
-    return { kept, total };
+      const quiet = calConsec
+        .filter(m => m.meanBlockSigned < 1.15 && m.frameLumaShift < 0.75)
+        .map(m => m.maxCombined)
+        .sort((a, b) => a - b);
+      const p25 = quiet.length ? quiet[Math.floor(quiet.length * 0.25)] : 1.5;
+      estNoise = Math.min(3.8, Math.max(1.4, p25 * 1.15));
+
+      kept.push(0);
+      let refIdx = 0;
+      for (let i = 1; i < calFrames.length; i++) {
+        const m = refIdx === i - 1 ? calConsec[i - 1] : measureYuvPair(calFrames[i], calFrames[refIdx], width, height);
+        if (hasMotion(m, estNoise, mult)) {
+          kept.push(i);
+          refIdx = i;
+        }
+      }
+      calFrames[refIdx].copy(ref);
+      calFrames[calFrames.length - 1].copy(prev);
+      calFrames.length = 0;
+      calConsec.length = 0;
+    }
+
+    const filter = trimFrames(clip, seek) +
+      ",scale=" + width + ":" + height + ":flags=area,gblur=sigma=0.75,format=yuv420p";
+
+    await run(command, inputArgs(clip, seek).concat([
+      "-vf", filter, "-c:v", "rawvideo", "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"
+    ]), chunk => {
+      let start = 0;
+      while (start < chunk.length) {
+        const length = Math.min(frameBytes - offset, chunk.length - start);
+        chunk.copy(incoming, offset, start, start + length);
+        start += length;
+        offset += length;
+        if (offset !== frameBytes) continue;
+
+        if (!calibrated) {
+          calFrames.push(Buffer.from(incoming));
+          if (calFrames.length === calLimit) flushCalibration();
+        } else {
+          const consec = measureYuvPair(incoming, prev, width, height);
+          if (consec.meanBlockSigned < 0.85 && consec.frameLumaShift < 0.5 && consec.maxCombined < 3.6) {
+            estNoise = Math.min(3.8, Math.max(1.4, estNoise * 0.85 + consec.maxCombined * 1.15 * 0.15));
+          }
+          const m = measureYuvPair(incoming, ref, width, height);
+          if (hasMotion(m, estNoise, mult)) {
+            kept.push(index);
+            incoming.copy(ref);
+          }
+          const swap = prev;
+          prev = incoming;
+          incoming = swap;
+        }
+        index++;
+        offset = 0;
+      }
+      if (progress && index !== lastReported) {
+        lastReported = index;
+        progress(index);
+      }
+    }, null, "FFmpeg", undefined, runner);
+
+    if (!index || offset) throw new Error("FFmpeg did not return a complete video frame.");
+    if (!calibrated) flushCalibration();
+    return { kept, total: index };
   }
 
   return {
